@@ -130,7 +130,7 @@ function notification(overrides: Partial<StoredNotification> = {}): StoredNotifi
   return {
     _id: nextId(),
     clientId: CLIENT_A,
-    name: "Cliente A",
+    name: "Client A",
     reason: NotificationReason.INACTIVITY,
     status: NotificationStatus.PENDING,
     createdAt: daysAgo(1),
