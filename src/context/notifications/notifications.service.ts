@@ -1,5 +1,6 @@
 import {
     BadRequestException,
+    ConflictException,
     HttpException,
     HttpStatus,
     Inject,
@@ -10,7 +11,7 @@ import { ConfigService } from "@nestjs/config";
 import { InjectModel } from "@nestjs/mongoose";
 import axios from "axios";
 import FormData from "form-data";
-import { Model } from "mongoose";
+import { isValidObjectId, Model } from "mongoose";
 
 import { parseCsvRecords } from "@/src/context/shared/utils/csv.utils";
 import {
@@ -24,10 +25,27 @@ import { BulkSendDto, BulkSendResponse, SkippedRecipient } from "./dto/bulk-send
 import { BulkStatusResponseDto } from "./dto/bulk-status.dto";
 import { BulkUploadResponseDto } from "./dto/bulk-upload.dto";
 import { CreateNotificationDto } from "./dto/create-notification.dto";
+import {
+    ClientLastContact,
+    NotificationListItem,
+    NotificationListResponse,
+} from "./dto/notification-list.dto";
 import { TestSendDto, TestSendResponse } from "./dto/test-send.dto";
 import { UpdateNotificationDto } from "./dto/update-notification.dto";
-import { NOTIFICATION_REPOSITORY } from "./repositories/notifications.repository";
-import { Notification } from "./schemas/notification.schema";
+import {
+    UNDO_SENT_WINDOW_MINUTES,
+    UNDO_WINDOW_EXPIRED_MESSAGE,
+} from "./notifications.constants";
+import {
+    NOTIFICATION_REPOSITORY,
+    NotificationListFilters,
+    SentContact,
+} from "./repositories/notifications.repository";
+import {
+    Notification,
+    NotificationActor,
+    NotificationStatus,
+} from "./schemas/notification.schema";
 
 interface CsvRow {
     to: string;
@@ -38,6 +56,23 @@ export interface UploadedCsvFile {
     originalname: string;
     mimetype: string;
     buffer: Buffer;
+}
+
+function clientIdOf(notification: Notification): string | null {
+    const clientId: any = notification.clientId;
+    if (!clientId) {
+        return null;
+    }
+    // populate() swaps the id for the client document.
+    return String(clientId._id ?? clientId);
+}
+
+function toLastContact(contact: SentContact): ClientLastContact {
+    return {
+        sentAt: contact.sentAt,
+        reason: contact.reason,
+        sentByName: contact.sentByName,
+    };
 }
 
 @Injectable()
@@ -387,21 +422,119 @@ export class NotificationsService {
     async findAll(
         page: number,
         limit: number,
-        status?: string,
-        searchQ?: string,
-    ): Promise<{ data: Notification[]; total: number; page: number; limit: number }> {
+        filters: NotificationListFilters = {},
+    ): Promise<NotificationListResponse> {
         try {
             const offset = (page - 1) * limit;
-            const [data, total] = await Promise.all([
-                this.notificationRepository.findAll(offset, limit, status, searchQ),
-                this.notificationRepository.countNotifications(status, searchQ),
+            const [notifications, summary] = await Promise.all([
+                this.notificationRepository.findAll(offset, limit, filters),
+                this.notificationRepository.summarize(filters),
             ]);
-            return { data, total, page, limit };
+            const data = await this.withClientLastContact(notifications);
+            return { data, total: summary.total, page, limit, summary };
         } catch (error: any) {
             throw new HttpException(
                 error.message || "Error fetching notifications",
                 error.status || HttpStatus.INTERNAL_SERVER_ERROR,
             );
+        }
+    }
+
+    /**
+     * Records that staff sent this notification by hand. Idempotent: a
+     * notification that is already COMPLETED comes back unchanged, so a double
+     * tap neither moves sentAt nor adds a second attempt.
+     */
+    async markSent(id: string, actor: NotificationActor): Promise<Notification> {
+        this.assertValidId(id);
+
+        const updated = await this.notificationRepository.markSent(id, actor, new Date());
+        if (updated) {
+            return updated;
+        }
+
+        return await this.findExisting(id);
+    }
+
+    /**
+     * Reverts a mark-sent made less than UNDO_SENT_WINDOW_MINUTES ago. A
+     * notification that is not sent comes back unchanged; one sent earlier,
+     * or a legacy COMPLETED record without sentAt, is refused with 409.
+     */
+    async undoSent(id: string, actor: NotificationActor): Promise<Notification> {
+        this.assertValidId(id);
+
+        const now = new Date();
+        const sentAfter = new Date(now.getTime() - UNDO_SENT_WINDOW_MINUTES * 60_000);
+        const updated = await this.notificationRepository.undoSent(id, actor, now, sentAfter);
+        if (updated) {
+            return updated;
+        }
+
+        const existing = await this.findExisting(id);
+        if (existing.status !== NotificationStatus.COMPLETED) {
+            return existing;
+        }
+
+        throw new ConflictException(UNDO_WINDOW_EXPIRED_MESSAGE);
+    }
+
+    /** Most recent sent notification of a client, or null when none was ever sent. */
+    async getClientLastContact(clientId: string): Promise<ClientLastContact | null> {
+        this.assertValidId(clientId);
+
+        const [latest] = await this.notificationRepository.findLatestSentContacts([clientId], 1);
+        return latest ? toLastContact(latest) : null;
+    }
+
+    /**
+     * Adds to each notification the most recent OTHER sent notification of
+     * its client. Two per client are enough: when the newest is the item
+     * itself, the second one is the answer.
+     */
+    private async withClientLastContact(
+        notifications: Notification[],
+    ): Promise<NotificationListItem[]> {
+        const clientIds = [
+            ...new Set(notifications.map((notification) => clientIdOf(notification)).filter(Boolean)),
+        ] as string[];
+        const contacts: SentContact[] =
+            clientIds.length > 0
+                ? await this.notificationRepository.findLatestSentContacts(clientIds, 2)
+                : [];
+
+        const byClient = new Map<string, SentContact[]>();
+        for (const contact of contacts) {
+            const list = byClient.get(contact.clientId) ?? [];
+            list.push(contact);
+            byClient.set(contact.clientId, list);
+        }
+
+        return notifications.map((notification) => {
+            const plain: any =
+                typeof (notification as any).toObject === "function"
+                    ? (notification as any).toObject()
+                    : { ...notification };
+            const ownId = String(plain._id);
+            const other = (byClient.get(clientIdOf(notification) ?? "") ?? []).find(
+                (contact) => contact.notificationId !== ownId,
+            );
+
+            return { ...plain, clientLastContact: other ? toLastContact(other) : null };
+        });
+    }
+
+    private async findExisting(id: string): Promise<Notification> {
+        const existing = await this.notificationRepository.findById(id);
+        if (!existing) {
+            throw new NotFoundException(`Notification with ID ${id} not found`);
+        }
+        return existing;
+    }
+
+    private assertValidId(id: string) {
+        if (!isValidObjectId(id)) {
+            throw new BadRequestException(`Invalid ID: ${id}`);
         }
     }
 
