@@ -39,7 +39,7 @@ export interface NotificationListQuery {
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-function parseDate(name: string, value: string, endOfDay: boolean): Date {
+export function parseDate(name: string, value: string, endOfDay: boolean): Date {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
         throw new BadRequestException(`Invalid '${name}' date: expected an ISO 8601 date`);
