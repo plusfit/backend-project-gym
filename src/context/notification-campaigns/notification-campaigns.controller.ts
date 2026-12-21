@@ -1,8 +1,11 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from "@nestjs/common";
-import { ApiBody, ApiOperation, ApiQuery, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from "@nestjs/common";
+import { ApiBody, ApiForbiddenResponse, ApiOperation, ApiQuery, ApiResponse, ApiTags } from "@nestjs/swagger";
 
 import { toNotificationActor } from "@/src/context/notifications/dto/notification-list.dto";
+import { Role } from "@/src/context/shared/constants/roles.constant";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
+import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
+import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
 import { AddRecipientsDto, CreateCampaignDto } from "./dto/create-campaign.dto";
 import {
@@ -21,9 +24,13 @@ const SKIPPED_DESCRIPTION =
  * Notification campaigns: a reason, a default message with {nombre} and a
  * fixed recipient list that staff sends one by one from WhatsApp Web (wa.me).
  * Nothing here sends a message; it only records who sent what and when.
- * Authentication is the global auth middleware, like /notifications.
+ * Every endpoint is admin-only: the auth middleware verifies the token and
+ * RolesGuard requires the Admin role, like POST /notifications/bulk-send.
  */
 @ApiTags("notification-campaigns")
+@ApiForbiddenResponse({ description: "The token does not carry the Admin role" })
+@Roles(Role.Admin)
+@UseGuards(RolesGuard)
 @Controller("notification-campaigns")
 export class NotificationCampaignsController {
     constructor(private readonly campaignsService: NotificationCampaignsService) {}
