@@ -72,7 +72,8 @@ contacted" rules look at both automatic campaigns and legacy notifications.
 
 ## Legacy notifications
 
-Stored `Notification` documents are history: they are no longer created, and
-nothing deletes them automatically anymore (the daily two-week cleanup, the
-cleanup on gym access and the cascade on client deletion were removed). The
-`/notifications` read endpoints keep working.
+Stored `Notification` documents are not migrated or rewritten, and no new ones
+are created. The existing cleanups keep running as before: the daily purge of
+notifications older than two weeks, the purge of a client's pending
+inactivity notifications on a successful gym entry, and the cascade when a
+client is deleted. The `/notifications` read endpoints keep working.

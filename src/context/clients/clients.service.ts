@@ -283,8 +283,8 @@ export class ClientsService {
       // Remove from MongoDB
       const result = await this.clientRepository.removeClient(id);
 
-      // Stored notifications are legacy history and are kept untouched:
-      // campaigns replaced them, and their recipients are snapshots.
+      //aca necesito borrar las notificaciones asociadas al cliente
+      await this.notificationsService.removeByClientId(id);
 
 
       if (!result) {

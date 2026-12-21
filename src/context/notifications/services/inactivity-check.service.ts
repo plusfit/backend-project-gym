@@ -176,9 +176,69 @@ export class InactivityCheckService {
     }
 
     /**
-     * Manual cleanup of notifications older than two weeks. It is no longer
-     * scheduled: stored notifications are kept untouched since campaigns
-     * replaced them. Only an explicit call of POST /notifications/delete-old runs it.
+     * Cron job that runs daily at 02:00 AM Montevideo time to delete old notifications
+     * Deletes notifications older than 2 weeks
+     * Timezone: America/Montevideo (UTC-3)
+     */
+    @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT, {
+        timeZone: "America/Montevideo",
+    })
+    async deleteOldNotifications(): Promise<void> {
+        try {
+            const now = new Date();
+            const montevideoTime = now.toLocaleString("es-UY", {
+                timeZone: "America/Montevideo",
+                dateStyle: "full",
+                timeStyle: "long",
+            });
+
+            this.logger.log(
+                `Starting old notifications cleanup at ${montevideoTime}...`,
+            );
+
+            const twoWeeksAgo = new Date();
+            twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
+
+            // Get all notifications older than 2 weeks
+            const oldNotifications = await this.notificationsService.findAllWithoutPagination();
+            const notificationsToDelete = oldNotifications.filter(
+                (notification: any) => new Date(notification.createdAt) < twoWeeksAgo
+            );
+
+            let deletedCount = 0;
+            let errors = 0;
+
+            for (const notification of notificationsToDelete) {
+                try {
+                    const notificationId = (notification._id as any).toString();
+                    await this.notificationsService.remove(notificationId);
+                    deletedCount++;
+                } catch (error) {
+                    errors++;
+                    this.logger.error(
+                        `Error deleting notification ${notification._id}`,
+                        {
+                            error: error instanceof Error ? error.message : String(error),
+                            stack: error instanceof Error ? error.stack : undefined,
+                        },
+                    );
+                }
+            }
+
+            this.logger.log(
+                `Old notifications cleanup completed: ${notificationsToDelete.length} notifications found, ${deletedCount} deleted, ${errors} errors`,
+            );
+        } catch (error) {
+            this.logger.error("Error during old notifications cleanup", {
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+            });
+        }
+    }
+
+
+    /**
+     * Manual method to delete old notifications - useful for testing or manual operations
      */
     async manualDeleteOldNotifications(): Promise<{
         oldNotificationsFound: number;

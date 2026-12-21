@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { Inject,Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 
@@ -6,6 +6,7 @@ import { ClientsService } from "@/src/context/clients/clients.service";
 import { ClientDocument } from "@/src/context/clients/schemas/client.schema";
 import { NotificationCampaignsService } from "@/src/context/notification-campaigns/notification-campaigns.service";
 import { CampaignReason } from "@/src/context/notification-campaigns/schemas/campaign.schema";
+import { NOTIFICATION_REPOSITORY, type NotificationsRepository } from "@/src/context/notifications/repositories/notifications.repository";
 import { PlansService } from "@/src/context/plans/plans.service";
 import { RewardsService } from "@/src/context/rewards/rewards.service";
 import { SchedulesService } from "@/src/context/schedules/schedules.service";
@@ -57,6 +58,8 @@ export class GymAccessService {
 		private readonly rewardsService: RewardsService,
 		private readonly plansService: PlansService,
 		private readonly campaignsService: NotificationCampaignsService,
+		@Inject(NOTIFICATION_REPOSITORY)
+		private readonly notificationsRepository: NotificationsRepository,
 		@InjectModel("Client")
 		private readonly clientModel: Model<ClientDocument>,
 	) { }
@@ -344,6 +347,15 @@ export class GymAccessService {
 			} catch (error) {
 				this.logger.error('Error adding client to the weekly goal campaign', { error, clientId: (client._id as Types.ObjectId).toString() });
 			}
+		}
+
+		// Delete pending notifications for this client
+		const clientId = (client._id as Types.ObjectId).toString();
+		try {
+			await this.notificationsRepository.deletePendingByClientId(clientId);
+			this.logger.log(`Deleted pending notifications for client ${clientId} after successful access`);
+		} catch (error) {
+			this.logger.error('Error deleting pending notifications', { error, clientId });
 		}
 
 		return {
