@@ -1,5 +1,6 @@
 import sift from "sift";
 
+import { NotificationCampaignsService } from "../../../../src/context/notification-campaigns/notification-campaigns.service";
 import { buildCampaignListQuery, RecipientTransition } from "../../../../src/context/notification-campaigns/repositories/campaign-queries";
 import {
   CampaignListFilters,
@@ -11,7 +12,6 @@ import {
   RecipientStatusCount,
   SentRecipient,
 } from "../../../../src/context/notification-campaigns/repositories/campaigns.repository";
-import { NotificationCampaignsService } from "../../../../src/context/notification-campaigns/notification-campaigns.service";
 import {
   CampaignReason,
   CampaignSource,
@@ -145,7 +145,7 @@ export class InMemoryCampaignsRepository implements CampaignsRepository {
   }
 }
 
-/** Client model double: find(query).exec() evaluates the real Mongo query with sift. */
+/** Client model double: find(query), awaited or .exec()'d, evaluates the real Mongo query with sift. */
 export class FakeClientModel {
   readonly queries: any[] = [];
   constructor(readonly clients: any[] = []) {}
@@ -153,7 +153,8 @@ export class FakeClientModel {
   find(query: any) {
     this.queries.push(query);
     const rows = this.clients.filter(sift(query));
-    return { exec: async () => rows.map(clone) };
+    const exec = async () => rows.map(clone);
+    return { exec, then: (resolve: any, reject: any) => exec().then(resolve, reject) };
   }
 }
 

@@ -7,8 +7,8 @@ import {
 } from "@nestjs/common";
 
 import { ClientsService } from "../clients/clients.service";
-import { NotificationsService } from "../notifications/notifications.service";
-import { NotificationReason, NotificationStatus } from "../notifications/schemas/notification.schema";
+import { NotificationCampaignsService } from "../notification-campaigns/notification-campaigns.service";
+import { CampaignReason } from "../notification-campaigns/schemas/campaign.schema";
 import { Plan } from "../plans/schemas/plan.schema";
 import { toTitleCase } from "../shared/utils/string.utils";
 import { CreateOnboardingDto } from "./dto/create-onboarding.dto";
@@ -24,7 +24,7 @@ export class OnboardingService {
 		private readonly planRecommendationService: PlanRecommendationService,
 		@Inject(forwardRef(() => ClientsService))
 		private readonly clientsService: ClientsService,
-		private readonly notificationsService: NotificationsService,
+		private readonly campaignsService: NotificationCampaignsService,
 	) { }
 
 	async create(createOnboardingDto: CreateOnboardingDto): Promise<Onboarding> {
@@ -124,18 +124,19 @@ export class OnboardingService {
 		// Set isOnboardingCompleted to true
 		await this.clientsService.update(userId, { isOnboardingCompleted: true });
 
-		// Create notification for first-time registration
+		// Add the new client to today's first-time campaign
 		try {
-			await this.notificationsService.create({
-				clientId: userId,
-				name: userInfoFromOnboarding.name || client.email || "Cliente sin nombre",
-				reason: NotificationReason.FIRST_TIME,
-				phone: userInfoFromOnboarding.phone || "",
-				status: NotificationStatus.PENDING,
-			});
+			const clientId = String((client as any)._id ?? userId);
+			await this.campaignsService.appendToAutomaticCampaign(CampaignReason.FIRST_TIME, [
+				{
+					_id: clientId,
+					email: client.email,
+					userInfo: { ...((client as any).userInfo ?? {}), ...userInfoFromOnboarding },
+				},
+			]);
 		} catch (notificationError) {
 			// Log the error but don't fail the onboarding completion
-			console.error("Error creating notification for new user:", notificationError);
+			console.error("Error adding new user to the first-time campaign:", notificationError);
 		}
 
 		const recommendedPlan = await this.planRecommendationService.recommendPlan(

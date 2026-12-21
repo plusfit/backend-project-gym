@@ -1,11 +1,11 @@
-import { Inject,Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 
 import { ClientsService } from "@/src/context/clients/clients.service";
 import { ClientDocument } from "@/src/context/clients/schemas/client.schema";
-import { NOTIFICATION_REPOSITORY, type NotificationsRepository } from "@/src/context/notifications/repositories/notifications.repository";
-import { NotificationReason, NotificationStatus } from "@/src/context/notifications/schemas/notification.schema";
+import { NotificationCampaignsService } from "@/src/context/notification-campaigns/notification-campaigns.service";
+import { CampaignReason } from "@/src/context/notification-campaigns/schemas/campaign.schema";
 import { PlansService } from "@/src/context/plans/plans.service";
 import { RewardsService } from "@/src/context/rewards/rewards.service";
 import { SchedulesService } from "@/src/context/schedules/schedules.service";
@@ -56,8 +56,7 @@ export class GymAccessService {
 		private readonly schedulesService: SchedulesService,
 		private readonly rewardsService: RewardsService,
 		private readonly plansService: PlansService,
-		@Inject(NOTIFICATION_REPOSITORY)
-		private readonly notificationsRepository: NotificationsRepository,
+		private readonly campaignsService: NotificationCampaignsService,
 		@InjectModel("Client")
 		private readonly clientModel: Model<ClientDocument>,
 	) { }
@@ -340,26 +339,11 @@ export class GymAccessService {
 
 		if (daysPlan > 0 && updatedClient.weeklyAttendance === daysPlan) {
 			try {
-				await this.notificationsRepository.create({
-					clientId: (client._id as Types.ObjectId),
-					name: client.userInfo?.name || "Cliente",
-					reason: NotificationReason.WEEKLY_GOAL_COMPLETED,
-					phone: client.userInfo?.phone || "",
-					status: NotificationStatus.PENDING,
-				} as any);
-				this.logger.log(`Weekly goal notification created for client ${(client._id as Types.ObjectId).toString()}`);
+				await this.campaignsService.appendToAutomaticCampaign(CampaignReason.WEEKLY_GOAL, [client]);
+				this.logger.log(`Client ${(client._id as Types.ObjectId).toString()} added to the weekly goal campaign`);
 			} catch (error) {
-				this.logger.error('Error creating weekly goal notification', { error, clientId: (client._id as Types.ObjectId).toString() });
+				this.logger.error('Error adding client to the weekly goal campaign', { error, clientId: (client._id as Types.ObjectId).toString() });
 			}
-		}
-
-		// Delete pending notifications for this client
-		const clientId = (client._id as Types.ObjectId).toString();
-		try {
-			await this.notificationsRepository.deletePendingByClientId(clientId);
-			this.logger.log(`Deleted pending notifications for client ${clientId} after successful access`);
-		} catch (error) {
-			this.logger.error('Error deleting pending notifications', { error, clientId });
 		}
 
 		return {

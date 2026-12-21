@@ -5,6 +5,7 @@ import { isValidObjectId, Model, Types } from "mongoose";
 import {
     Notification,
     NotificationActor,
+    NotificationReason,
     NotificationStatus,
 } from "../schemas/notification.schema";
 import {
@@ -162,6 +163,32 @@ export class MongoNotificationsRepository implements NotificationsRepository {
             .find(filter)
             .populate("clientId", "name email")
             .sort({ createdAt: -1 })
+            .exec();
+    }
+
+    async findClientIdsWithReason(
+        reason: NotificationReason,
+        clientIds: string[],
+        since: Date | null,
+    ): Promise<string[]> {
+        const ids = clientIds
+            .filter((id) => isValidObjectId(id))
+            .map((id) => new Types.ObjectId(id));
+        if (ids.length === 0) {
+            return [];
+        }
+
+        const query: Record<string, unknown> = { reason, clientId: { $in: ids } };
+        if (since) {
+            query.createdAt = { $gte: since };
+        }
+        const found = await this.notificationModel.find(query).distinct("clientId").exec();
+        return found.map(String);
+    }
+
+    async countPending(): Promise<number> {
+        return await this.notificationModel
+            .countDocuments({ status: NotificationStatus.PENDING })
             .exec();
     }
 

@@ -1,11 +1,11 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NotificationCampaignsController } from "../../../../src/context/notification-campaigns/notification-campaigns.controller";
 import {
   RECENT_CONTACT_DAYS,
   UNDO_SENT_WINDOW_MINUTES,
 } from "../../../../src/context/notification-campaigns/notification-campaigns.constants";
+import { NotificationCampaignsController } from "../../../../src/context/notification-campaigns/notification-campaigns.controller";
 import { NotificationCampaignsService } from "../../../../src/context/notification-campaigns/notification-campaigns.service";
 import { client, setup } from "./in-memory-campaigns";
 

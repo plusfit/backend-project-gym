@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { MongooseModule } from "@nestjs/mongoose";
 
 import { Client, ClientSchema } from "@/src/context/clients/schemas/client.schema";
+import { NotificationCampaignsModule } from "@/src/context/notification-campaigns/notification-campaigns.module";
 
 import { NotificationsController } from "./notifications.controller";
 import { NotificationsService } from "./notifications.service";
@@ -20,6 +21,7 @@ import { WhatsAppController } from "./whatsapp.controller";
             { name: Notification.name, schema: NotificationSchema },
             { name: Client.name, schema: ClientSchema },
         ]),
+        NotificationCampaignsModule,
     ],
     controllers: [NotificationsController, WhatsAppController],
     providers: [
@@ -30,6 +32,12 @@ import { WhatsAppController } from "./whatsapp.controller";
             useClass: MongoNotificationsRepository,
         },
     ],
-    exports: [MongooseModule, NOTIFICATION_REPOSITORY, NotificationsService, InactivityCheckService],
+    exports: [
+        MongooseModule,
+        NOTIFICATION_REPOSITORY,
+        NotificationsService,
+        InactivityCheckService,
+        NotificationCampaignsModule,
+    ],
 })
 export class NotificationsModule { }

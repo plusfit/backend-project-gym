@@ -49,6 +49,13 @@ export interface NotificationsRepository {
     undoSent(id: string, actor: NotificationActor, at: Date, sentAfter: Date): Promise<Notification | null>;
     /** Sent notifications of the given clients, newest first, at most `perClient` per client. */
     findLatestSentContacts(clientIds: string[], perClient: number): Promise<SentContact[]>;
+    /**
+     * Read-only legacy lookup: which of `clientIds` have a notification of
+     * `reason` created at or after `since` (any date when null).
+     */
+    findClientIdsWithReason(reason: NotificationReason, clientIds: string[], since: Date | null): Promise<string[]>;
+    /** Legacy notifications still PENDING (they are no longer created). */
+    countPending(): Promise<number>;
     delete(id: string): Promise<Notification | null>;
     deletePendingByClientId(clientId: string): Promise<void>;
     deleteByClientId(clientId: string): Promise<boolean>;
