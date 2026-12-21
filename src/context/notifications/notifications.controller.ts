@@ -58,6 +58,9 @@ export class NotificationsController {
     }
 
     @Get()
+    @ApiResponse({ status: 403, description: "Admin role required" })
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
     @ApiOperation({
         summary: "Get all notifications",
         description:
@@ -102,6 +105,9 @@ export class NotificationsController {
     }
 
     @Post(":id/mark-sent")
+    @ApiResponse({ status: 403, description: "Admin role required" })
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
         summary: "Mark a notification as sent by the current staff user",
@@ -116,6 +122,9 @@ export class NotificationsController {
     }
 
     @Post(":id/undo-sent")
+    @ApiResponse({ status: 403, description: "Admin role required" })
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
         summary: "Undo a mark-sent",
@@ -236,6 +245,9 @@ export class NotificationsController {
     }
 
     @Post("check-inactivity")
+    @ApiResponse({ status: 403, description: "Admin role required" })
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
     @ApiOperation({ summary: "Manually trigger inactivity check" })
     @ApiResponse({
         status: 200,

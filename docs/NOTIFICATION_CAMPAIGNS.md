@@ -81,3 +81,7 @@ are created. The existing cleanups keep running as before: the daily purge of
 notifications older than two weeks, the purge of a client's pending
 inactivity notifications on a successful gym entry, and the cascade when a
 client is deleted. The `/notifications` read endpoints keep working.
+
+These routes are admin-only too (403 for client tokens): `GET /notifications`,
+`POST /notifications/:id/mark-sent`, `POST /notifications/:id/undo-sent`,
+`POST /notifications/check-inactivity` and `GET /clients/:id/last-contact`.

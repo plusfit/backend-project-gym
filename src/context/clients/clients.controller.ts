@@ -104,6 +104,9 @@ export class ClientsController {
   }
 
   @Get(":id/last-contact")
+  @ApiResponse({ status: 403, description: "Admin role required" })
+  @Roles(Role.Admin)
+  @UseGuards(RolesGuard)
   @ApiOperation({
     summary: "Last time staff contacted this client",
     description:
