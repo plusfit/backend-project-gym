@@ -43,11 +43,11 @@ import {
     restoreTransition,
     undoSentTransition,
 } from "./repositories/campaign-queries";
+import type { CampaignsRepository } from "./repositories/campaigns.repository";
 import {
     CAMPAIGN_REPOSITORY,
     CampaignListFilters,
     CampaignRecord,
-    CampaignsRepository,
     NewRecipient,
     RecipientRecord,
 } from "./repositories/campaigns.repository";
