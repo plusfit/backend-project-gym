@@ -1,9 +1,18 @@
 import axios from "axios";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationsService } from "../../../../src/context/notifications/notifications.service";
 
-vi.mock("axios");
+// Spy on the shared axios instance instead of vi.mock("axios"): unit tests
+// run with isolate: false, so a module mock only reaches the service when this
+// file happens to be the first one to load it.
+beforeEach(() => {
+    vi.spyOn(axios, "post").mockRejectedValue(new Error("unexpected axios.post call"));
+});
+
+afterEach(() => {
+    vi.mocked(axios.post).mockRestore();
+});
 
 /**
  * testSend backs the "Probame a mí primero" button: it ships the exact body a
