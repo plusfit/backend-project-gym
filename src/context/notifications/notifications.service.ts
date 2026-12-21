@@ -21,7 +21,7 @@ import {
     toUruguayE164,
 } from "@/src/context/shared/utils/whatsapp-message.utils";
 
-import { BulkSendDto, BulkSendResponse, SkippedRecipient } from "./dto/bulk-send.dto";
+import { BulkSendDto, BulkSendResponse } from "./dto/bulk-send.dto";
 import { BulkStatusResponseDto } from "./dto/bulk-status.dto";
 import { BulkUploadResponseDto } from "./dto/bulk-upload.dto";
 import { CreateNotificationDto } from "./dto/create-notification.dto";
@@ -36,6 +36,7 @@ import {
     UNDO_SENT_WINDOW_MINUTES,
     UNDO_WINDOW_EXPIRED_MESSAGE,
 } from "./notifications.constants";
+import { resolveRecipients } from "./recipient-resolution";
 import {
     NOTIFICATION_REPOSITORY,
     NotificationListFilters,
@@ -100,43 +101,7 @@ export class NotificationsService {
         const clients = await this.clientModel
             .find({ _id: { $in: dto.clientIds } })
             .exec();
-        const byId = new Map(clients.map((client: any) => [String(client._id), client]));
-
-        const recipients: { phone: string; name: string }[] = [];
-        const skipped: SkippedRecipient[] = [];
-        const seenPhones = new Set<string>();
-
-        for (const clientId of dto.clientIds) {
-            const client = byId.get(clientId);
-
-            if (!client) {
-                skipped.push({ clientId, name: null, reason: "not_found" });
-                continue;
-            }
-
-            const name = client.userInfo?.name || client.email || null;
-            const rawPhone = client.userInfo?.phone;
-
-            if (!rawPhone) {
-                skipped.push({ clientId, name, reason: "no_phone" });
-                continue;
-            }
-
-            const phone = toUruguayE164(rawPhone);
-            if (!phone) {
-                skipped.push({ clientId, name, reason: "invalid_phone" });
-                continue;
-            }
-
-            // Two clients sharing a handset would get the campaign twice.
-            if (seenPhones.has(phone)) {
-                skipped.push({ clientId, name, reason: "duplicate_phone" });
-                continue;
-            }
-
-            seenPhones.add(phone);
-            recipients.push({ phone, name: name ?? "" });
-        }
+        const { recipients, skipped } = resolveRecipients(dto.clientIds, clients);
 
         if (recipients.length === 0) {
             throw new BadRequestException(

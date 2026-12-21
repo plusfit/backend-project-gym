@@ -28,6 +28,7 @@ import { NotificationReason, NotificationStatus } from "../notifications/schemas
 import { SchedulesService } from "../schedules/schedules.service";
 import { CreateClientDto } from "./dto/create-client.dto";
 import { ClientFilters } from "./interfaces/clients.interface";
+import { buildClientFilterQuery } from "./utils/client-filter-query";
 
 @Injectable()
 export class ClientsService {
@@ -41,48 +42,8 @@ export class ClientsService {
     private readonly notificationsService: NotificationsService,
   ) { }
 
-  addFilter = (field: string, value: any, target: any) => {
-    if (typeof value === "string" && value.trim() !== "") {
-      target.$or.push({ [field]: { $regex: value, $options: "i" } });
-    } else if (value) {
-      target.$or.push({ [field]: value });
-    }
-  };
-
   private buildFilters(clientFilters: ClientFilters): any {
-    const { name, email, CI, role, withoutPlan, disabled, overdue } = clientFilters;
-    const filters: any = { $or: [] };
-
-    if (role) {
-      filters.role = role;
-    }
-
-    if (name || email || CI) {
-      filters.$or = [];
-
-      this.addFilter("userInfo.name", name, filters);
-      this.addFilter("email", email, filters);
-      this.addFilter("userInfo.CI", CI, filters);
-    }
-
-    if (withoutPlan) {
-      filters.planId = { $in: [undefined, undefined, ""] }; // null, undefined o vacío
-    }
-
-    if (disabled !== undefined) {
-      filters.disabled = disabled;
-    }
-
-    if (overdue) {
-      filters.availableDays = { $lte: 0 };
-      filters.disabled = false; // Solo clientes habilitados cuando se busca por atrasados
-    }
-
-    if (filters.$or && filters.$or.length === 0) {
-      delete filters.$or;
-    }
-
-    return filters;
+    return buildClientFilterQuery(clientFilters);
   }
 
   async findAll(page: number, limit: number, clientFilters: ClientFilters) {
