@@ -60,6 +60,8 @@ import {
 } from "./schemas/campaign.schema";
 import { RecipientAction, RecipientStatus } from "./schemas/campaign-recipient.schema";
 
+export const CAMPAIGN_CLOSED_MESSAGE = "Campaign is closed";
+
 export type AutomaticReason = keyof typeof AUTOMATIC_CAMPAIGN_DEFAULTS;
 
 /** Raw query string of GET /notification-campaigns. */
@@ -287,7 +289,7 @@ export class NotificationCampaignsService {
 
     /** Adds clients to the campaign. Idempotent: clients already in it are left as they are. */
     async addRecipients(id: string, clientIds: string[], actor: CampaignActor): Promise<AddRecipientsResponse> {
-        const campaign = await this.findCampaign(id);
+        const campaign = await this.findOpenCampaign(id);
         const uniqueIds = [...new Set(clientIds)];
         const clients = await this.findClients(uniqueIds);
         const { skipped } = await this.insertResolved(campaign, uniqueIds, clients, actor, new Date());
@@ -426,8 +428,8 @@ export class NotificationCampaignsService {
         transition: RecipientTransition,
         whenGuardFails: (current: RecipientView) => RecipientView,
     ): Promise<RecipientView> {
-        this.assertValidId(id);
         this.assertValidId(recipientId);
+        await this.findOpenCampaign(id);
 
         const updated = await this.repository.applyTransition(id, recipientId, transition);
         if (updated) return toRecipientView(updated);
@@ -444,6 +446,15 @@ export class NotificationCampaignsService {
         const updated = await this.repository.updateCampaignStatus(id, status);
         if (!updated) throw new NotFoundException(`Campaign ${id} not found`);
         return this.withCounts(updated);
+    }
+
+    /** A closed campaign is read-only until it is reopened: 409 otherwise. */
+    private async findOpenCampaign(id: string): Promise<CampaignRecord> {
+        const campaign = await this.findCampaign(id);
+        if (campaign.status === CampaignStatus.CLOSED) {
+            throw new ConflictException(CAMPAIGN_CLOSED_MESSAGE);
+        }
+        return campaign;
     }
 
     private async findCampaign(id: string): Promise<CampaignRecord> {

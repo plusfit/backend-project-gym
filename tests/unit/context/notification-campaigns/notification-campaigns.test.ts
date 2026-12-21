@@ -359,6 +359,69 @@ describe("Notification campaigns", () => {
     });
   });
 
+  describe("closed campaign", () => {
+    async function closedWith() {
+      const ana = client({ phone: "099000070" });
+      const beto = client({ phone: "099000071" });
+      const caro = client({ phone: "099000072" });
+      const ctx = setup([ana, beto, caro]);
+      const { campaign } = await manual(ctx.service, [ana._id, beto._id]);
+      const [pending, sent] = ctx.repository.recipients;
+      await ctx.service.markSent(campaign.id, sent._id, ANA);
+      await ctx.service.close(campaign.id);
+      const snapshot = structuredClone(ctx.repository.recipients);
+      return { ...ctx, id: campaign.id, pending, sent, caro, snapshot };
+    }
+
+    async function expectClosed(action: Promise<unknown>) {
+      const error: any = await action.catch((e) => e);
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error.message).toBe("Campaign is closed");
+    }
+
+    it("refuses mark-sent with 409", async () => {
+      const { service, repository, id, pending, snapshot } = await closedWith();
+      await expectClosed(service.markSent(id, pending._id, ANA));
+      expect(repository.recipients).toEqual(snapshot);
+    });
+
+    it("refuses undo-sent with 409", async () => {
+      const { service, repository, id, sent, snapshot } = await closedWith();
+      await expectClosed(service.undoSent(id, sent._id, ANA));
+      expect(repository.recipients).toEqual(snapshot);
+    });
+
+    it("refuses remove with 409", async () => {
+      const { service, repository, id, pending, snapshot } = await closedWith();
+      await expectClosed(service.removeRecipient(id, pending._id, ANA));
+      expect(repository.recipients).toEqual(snapshot);
+    });
+
+    it("refuses restore with 409", async () => {
+      const { service, repository, id, pending } = await closedWith();
+      await service.reopen(id);
+      await service.removeRecipient(id, pending._id, ANA);
+      await service.close(id);
+      const snapshot = structuredClone(repository.recipients);
+      await expectClosed(service.restoreRecipient(id, pending._id, ANA));
+      expect(repository.recipients).toEqual(snapshot);
+    });
+
+    it("refuses adding recipients with 409", async () => {
+      const { service, repository, id, caro, snapshot } = await closedWith();
+      await expectClosed(service.addRecipients(id, [caro._id], ANA));
+      expect(repository.recipients).toEqual(snapshot);
+    });
+
+    it("accepts changes again once reopened", async () => {
+      const { service, id, pending } = await closedWith();
+      const reopened = await service.reopen(id);
+      const sent = await service.markSent(id, pending._id, ANA);
+      expect(reopened.status).toBe("open");
+      expect(sent.status).toBe("sent");
+    });
+  });
+
   describe("controller", () => {
     it("acts as the staff user from the token", async () => {
       const ana = client();

@@ -6,8 +6,9 @@ created. Staff sends each recipient one by one from their own WhatsApp Web
 (`wa.me`); the backend only records who sent what and when. Nothing here sends
 messages automatically.
 
-Swagger: tag `notification-campaigns` at `/api`. Authentication is the global
-auth middleware, the same as `/notifications`.
+Swagger: tag `notification-campaigns` at `/api`. Every endpoint is admin-only:
+the global auth middleware verifies the token and `RolesGuard` requires the
+`Admin` role (403 otherwise), like `POST /notifications/bulk-send`.
 
 ## Models
 
@@ -42,6 +43,9 @@ auth middleware, the same as `/notifications`.
 | POST | `/:id/recipients/:rid/mark-sent` | Pending → sent with `sentAt`/`sentBy`. Already sent: unchanged (200). Removed: 409. |
 | POST | `/:id/recipients/:rid/undo-sent` | Within 10 minutes of `sentAt`: back to pending. Later: 409 `Undo window expired`. Not sent: unchanged (200). |
 | POST | `/:id/close`, `/:id/reopen` | Sets `status`. |
+
+A closed campaign is read-only: adding recipients, remove, restore, mark-sent
+and undo-sent return 409 `Campaign is closed` until it is reopened.
 
 `skipped` uses the bulk-send reasons: `not_found`, `no_phone`, `invalid_phone`,
 `duplicate_phone` (a phone already used in the campaign).
