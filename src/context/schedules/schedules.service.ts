@@ -150,10 +150,15 @@ export class SchedulesService {
 		//   throw new NotFoundException(`Client with ID ${clientId} not found`);
 		// }
 
-		return this.scheduleRepository.assignClientToSchedule(
+		const updatedSchedule = await this.scheduleRepository.assignClientToSchedule(
 			scheduleId,
 			clienstIds,
 		);
+		if (!updatedSchedule) {
+			// Another request changed the schedule after the checks above
+			throw new BadRequestException("El horario ya no tiene cupo disponible o el cliente ya está anotado");
+		}
+		return updatedSchedule;
 	}
 
 	async deleteClientFromSchedule(scheduleId: string, clientId: string, isClient: boolean) {

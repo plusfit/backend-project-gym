@@ -51,9 +51,19 @@ export class MongoScheduleRepository implements ScheduleRepository {
 		scheduleId: string,
 		clientId: { clients: string[] },
 	) {
+		// Capacity is part of the filter so concurrent enrolments cannot exceed it
 		return this.scheduleModel
-			.findByIdAndUpdate(
-				scheduleId,
+			.findOneAndUpdate(
+				{
+					_id: scheduleId,
+					clients: { $nin: clientId.clients },
+					$expr: {
+						$lte: [
+							{ $add: [{ $size: "$clients" }, clientId.clients.length] },
+							"$maxCount",
+						],
+					},
+				},
 				{ $push: { clients: { $each: clientId.clients } } },
 				{ new: true },
 			)
