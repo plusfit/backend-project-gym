@@ -5,7 +5,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -68,7 +67,8 @@ export class AiController {
     return this.aiService.cancelAction(clientId, actionId);
   }
 
-  @Patch('messages/:messageId/feedback')
+  @Post('messages/:messageId/feedback')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Valorar una respuesta del asistente' })
   @ApiResponse({ status: 404, description: 'Mensaje no encontrado' })
   setFeedback(

@@ -49,7 +49,7 @@ describe("AiController over HTTP", () => {
     vi.unstubAllEnvs();
   });
 
-  const send = (method: "GET" | "POST" | "PATCH", url: string, payload?: object, role = "User") =>
+  const send = (method: "GET" | "POST", url: string, payload?: object, role = "User") =>
     app.inject({
       method,
       url,
@@ -64,7 +64,7 @@ describe("AiController over HTTP", () => {
       send("POST", "/ai/reset"),
       send("POST", "/ai/actions/a1/confirm"),
       send("POST", "/ai/actions/a1/cancel"),
-      send("PATCH", "/ai/messages/m1/feedback", { feedback: null }),
+      send("POST", "/ai/messages/m1/feedback", { feedback: null }),
     ]);
 
     for (const response of responses) {
@@ -87,8 +87,8 @@ describe("AiController over HTTP", () => {
       expect((await send("POST", "/ai/chat", body)).statusCode).toBe(400);
     }
     expect((await send("POST", "/ai/chat", { message: "a".repeat(1000) })).statusCode).toBe(200);
-    expect((await send("PATCH", "/ai/messages/m1/feedback", { feedback: "x" })).statusCode).toBe(400);
-    expect((await send("PATCH", "/ai/messages/m1/feedback", {})).statusCode).toBe(400);
+    expect((await send("POST", "/ai/messages/m1/feedback", { feedback: "x" })).statusCode).toBe(400);
+    expect((await send("POST", "/ai/messages/m1/feedback", {})).statusCode).toBe(400);
   });
 
   it("requires a token with an allowed role", async () => {
