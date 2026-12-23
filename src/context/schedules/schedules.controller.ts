@@ -2,6 +2,7 @@ import {
 	Body,
 	Controller,
 	Delete,
+	ForbiddenException,
 	Get,
 	Param,
 	Patch,
@@ -18,6 +19,11 @@ import {
 
 import { Role } from "@/src/context/shared/constants/roles.constant";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
+import {
+	assertSelfOrAdmin,
+	AuthenticatedUser,
+	getAuthenticatedUserId,
+} from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
@@ -33,8 +39,8 @@ export class SchedulesController {
 	constructor(private readonly schedulesService: SchedulesService) { }
 
 	@Post()
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Crear un nuevo horario" })
 	@ApiResponse({ status: 201, description: "Horario creado exitosamente." })
 	@ApiBody({ type: CreateScheduleDto })
@@ -43,8 +49,8 @@ export class SchedulesController {
 	}
 
 	@Get()
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Obtener todos los horarios" })
 	@ApiResponse({ status: 200, description: "Lista de todos los horarios." })
 	findAll() {
@@ -52,8 +58,8 @@ export class SchedulesController {
 	}
 
 	@Get("enabled")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Obtener todos los horarios habilitados" })
 	@ApiResponse({ status: 200, description: "Lista de horarios habilitados." })
 	findEnabledSchedules() {
@@ -61,8 +67,8 @@ export class SchedulesController {
 	}
 
 	@Get(":id")
-	// @Roles(Role.Admin, Role.Client)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Obtener un horario por ID" })
 	@ApiResponse({ status: 200, description: "Horario encontrado." })
 	@ApiResponse({ status: 404, description: "Horario no encontrado." })
@@ -72,8 +78,8 @@ export class SchedulesController {
 	}
 
 	@Patch(":id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Actualizar un horario por ID" })
 	@ApiResponse({
 		status: 200,
@@ -90,8 +96,8 @@ export class SchedulesController {
 	}
 
 	@Delete(":id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Eliminar un horario por ID" })
 	@ApiResponse({ status: 200, description: "Horario eliminado exitosamente." })
 	@ApiResponse({ status: 404, description: "Horario no encontrado." })
@@ -101,6 +107,8 @@ export class SchedulesController {
 	}
 
 	@Delete("deleteAll/:id")
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Eliminar todos los horarios de un Cliente" })
 	@ApiResponse({
 		status: 200,
@@ -113,6 +121,8 @@ export class SchedulesController {
 	}
 
 	@Patch("assignClient/:scheduleId")
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Asignar un Cliente a un Horario" })
 	@ApiResponse({
 		status: 200,
@@ -122,13 +132,30 @@ export class SchedulesController {
 	@ApiParam({ name: "scheduleId", type: String, description: "ID del Horario" })
 	assignClientToSchedule(
 		@Param("scheduleId") scheduleId: string,
-		@Body() clientsIds: { clients: string[] }
+		@Body() clientsIds: { clients: string[] },
+		@CurrentUser() user: AuthenticatedUser,
 	) {
+		if (user?.role !== Role.Admin) {
+			const currentUserId = getAuthenticatedUserId(user);
+			const requestedClients = clientsIds?.clients;
+			if (
+				!currentUserId ||
+				!Array.isArray(requestedClients) ||
+				requestedClients.length !== 1 ||
+				String(requestedClients[0]) !== currentUserId
+			) {
+				throw new ForbiddenException(
+					"Solo puedes inscribirte a ti mismo en un horario",
+				);
+			}
+		}
 
 		return this.schedulesService.assignClientToSchedule(scheduleId, clientsIds);
 	}
 
 	@Delete("deleteClient/:scheduleId/:clientId")
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Eliminar un Cliente de un Horario" })
 	@ApiResponse({
 		status: 200,
@@ -140,18 +167,23 @@ export class SchedulesController {
 	deleteClientFromSchedule(
 		@Param("scheduleId") scheduleId: string,
 		@Param("clientId") clientId: string,
-		@CurrentUser('role') userRole: string,
+		@CurrentUser() user: AuthenticatedUser,
 	) {
-		const isClient = userRole === Role.User;
+		assertSelfOrAdmin(user, clientId, "Solo puedes cancelar tus propios turnos");
+		const isClient = user?.role === Role.User;
 		return this.schedulesService.deleteClientFromSchedule(scheduleId, clientId, isClient);
 	}
 
 	@Post("populateSchedules")
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	populateSchedulesByConfig() {
 		return this.schedulesService.populateSchedulesByConfig();
 	}
 
 	@Patch("updateScheduleConfig/:id")
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Actualizar la configuración de un Horario" })
 	@ApiResponse({
 		status: 200,
@@ -165,8 +197,8 @@ export class SchedulesController {
 	}
 
 	@Get("user/:userId")
-	// @Roles(Role.Admin, Role.Client)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	@ApiOperation({
 		summary: "Obtener los días en los que un usuario está anotado",
 	})
@@ -176,13 +208,17 @@ export class SchedulesController {
 		description: "No se encontraron horarios para el usuario.",
 	})
 	@ApiParam({ name: "userId", type: String, description: "ID del usuario" })
-	getUserScheduleDays(@Param("userId") userId: string) {
+	getUserScheduleDays(
+		@Param("userId") userId: string,
+		@CurrentUser() user: AuthenticatedUser,
+	) {
+		assertSelfOrAdmin(user, userId);
 		return this.schedulesService.getUserScheduleDays(userId);
 	}
 
 	@Patch("toggle-day/:day")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({
 		summary: "Habilitar/Deshabilitar un día completo (sin remover clientes)",
 	})
@@ -200,8 +236,8 @@ export class SchedulesController {
 	}
 
 	@Get("disabled-days")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({
 		summary: "Obtener todos los días deshabilitados",
 	})
@@ -214,8 +250,8 @@ export class SchedulesController {
 	}
 
 	@Patch("toggle-schedule/:id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({
 		summary: "Habilitar/Deshabilitar un horario específico (sin remover clientes)",
 	})

@@ -40,6 +40,8 @@ export class AuthMiddleware implements NestMiddleware {
 				throw new UnauthorizedException("Token inválido");
 			}
 
+			(req as any).user = decoded;
+
 			next();
 		} catch (e: any) {
 			throw new UnauthorizedException("Token inválido o expirado: " + e.message);

@@ -16,6 +16,11 @@ import { ApiBody, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { ClientsService } from "@/src/context/clients/clients.service";
 import { GetPlansDto } from "@/src/context/plans/dto/get-plans.dto";
 import { Role } from "@/src/context/shared/constants/roles.constant";
+import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
+import {
+	assertSelfOrAdmin,
+	AuthenticatedUser,
+} from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
@@ -42,8 +47,8 @@ export class PlansController {
 		type: CreatePlanDto,
 	})
 	@Post("create")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	create(@Body() createPlanDto: CreatePlanDto) {
 		this.logger.log("Creating a new Plan");
 		return this.plansService.create(createPlanDto);
@@ -56,6 +61,8 @@ export class PlansController {
 	@ApiResponse({ status: 400, description: "Invalid input parameters." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Get()
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	async getPlans(@Query() getPlansDto: GetPlansDto) {
 		this.logger.log(
 			`Retrieved plans with data: ${JSON.stringify(getPlansDto)}`,
@@ -71,8 +78,8 @@ export class PlansController {
 	}
 
 	@Get("assignableClients")
-	// @Roles(Role.Admin, Role.Client)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	findAssignableClientsBasedOnPlan(
 		@Query() getClientsAssignalDto: GetClientsAssignalDto,
 	) {
@@ -90,8 +97,8 @@ export class PlansController {
 	@ApiResponse({ status: 404, description: "Plan not found." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Get(":id")
-	// @Roles(Role.Admin, Role.Client)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	async findOne(@Param("id") id: string) {
 		this.logger.log(`Finding plan with ID: ${id}`);
 		const plan = await this.plansService.findOne(id);
@@ -106,9 +113,13 @@ export class PlansController {
 	@ApiResponse({ status: 200, description: "Plans found for the user." })
 	@ApiResponse({ status: 404, description: "No plans found for the user." })
 	@Get("user/:userId")
-	@Roles(Role.Admin, Role.Client)
+	@Roles(Role.Admin, Role.User)
 	@UseGuards(RolesGuard)
-	findByUserId(@Param("userId") userId: string) {
+	findByUserId(
+		@Param("userId") userId: string,
+		@CurrentUser() user: AuthenticatedUser,
+	) {
+		assertSelfOrAdmin(user, userId);
 		return this.plansService.findByUserId(userId);
 	}
 
@@ -116,6 +127,8 @@ export class PlansController {
 	@ApiResponse({ status: 404, description: "Plan not found." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Patch(":id")
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	async update(@Param("id") id: string, @Body() updatePlanDto: UpdatePlanDto) {
 		this.logger.log(`Updating plan with ID: ${id}`);
 		const plan = await this.plansService.update(id, updatePlanDto);
@@ -134,8 +147,8 @@ export class PlansController {
 	@ApiResponse({ status: 404, description: "Plan not found." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Delete(":id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	remove(@Param("id") id: string) {
 		return this.plansService.remove(id);
 	}
@@ -144,8 +157,8 @@ export class PlansController {
 	@ApiResponse({ status: 404, description: "Plan not found." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Get("clients/:planId")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	async findClientsByPlanId(@Param("planId") planId: string) {
 		return await this.plansService.getClientsByPlanId(planId);
 	}
@@ -153,8 +166,8 @@ export class PlansController {
 	//Asign plan to user
 	//When the plan is assigned to a user the plan default routine is assigned to.
 	@Post("assign/:planId/:userId")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	async assignPlanToUser(
 		@Param("planId") planId: string,
 		@Param("userId") userId: string,

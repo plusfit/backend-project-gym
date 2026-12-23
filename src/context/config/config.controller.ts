@@ -19,6 +19,8 @@ import { CreateConfigDto } from "./dto/create-config.dto";
 import { UpdateConfigDto } from "./dto/update-config.dto";
 
 @ApiTags("config")
+@Roles(Role.Admin)
+@UseGuards(RolesGuard)
 @Controller("config")
 export class ConfigController {
 	logger = new Logger(ConfigService.name);
@@ -33,12 +35,16 @@ export class ConfigController {
 	}
 
 	@Get()
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	getConfigs() {
 		this.logger.log("Getting plans");
 		return this.configService.getConfigs();
 	}
 
 	@Patch(":id")
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	update(@Param("id") id: string, @Body() updateConfigDto: UpdateConfigDto) {
 		return this.configService.update(id, updateConfigDto);
 	}

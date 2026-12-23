@@ -31,6 +31,8 @@ import { NotificationsService } from "./notifications.service";
 import { InactivityCheckService } from "./services/inactivity-check.service";
 
 @ApiTags("notifications")
+@Roles(Role.Admin)
+@UseGuards(RolesGuard)
 @Controller("notifications")
 export class NotificationsController {
     constructor(

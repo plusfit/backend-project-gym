@@ -9,6 +9,7 @@ import {
 	Patch,
 	Post,
 	Req,
+	UseGuards,
 } from "@nestjs/common";
 import {
 	ApiBody,
@@ -18,6 +19,15 @@ import {
 	ApiParam,
 	ApiTags,
 } from "@nestjs/swagger";
+
+import { Role } from "@/src/context/shared/constants/roles.constant";
+import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
+import {
+	assertSelfOrAdmin,
+	AuthenticatedUser,
+} from "@/src/context/shared/guards/roles/ownership.utils";
+import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
+import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
 import { CreateOnboardingDto } from "./dto/create-onboarding.dto";
 import {
@@ -30,11 +40,13 @@ import { OnboardingService } from "./onboarding.service";
 import { Onboarding } from "./schemas/onboarding.schema";
 
 @ApiTags("onboarding")
+@UseGuards(RolesGuard)
 @Controller("onboarding")
 export class OnboardingController {
 	constructor(private readonly onboardingService: OnboardingService) {}
 
 	@Post()
+	@Roles(Role.Admin, Role.User)
 	@ApiOperation({ summary: "Create a new onboarding record" })
 	@ApiCreatedResponse({
 		description: "The onboarding record has been successfully created.",
@@ -43,11 +55,14 @@ export class OnboardingController {
 	})
 	create(
 		@Body() createOnboardingDto: CreateOnboardingDto,
+		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
+		assertSelfOrAdmin(user, createOnboardingDto.userId);
 		return this.onboardingService.create(createOnboardingDto);
 	}
 
 	@Get()
+	@Roles(Role.Admin)
 	@ApiOperation({ summary: "Get all onboarding records" })
 	@ApiOkResponse({
 		description: "Returns all onboarding records",
@@ -58,6 +73,7 @@ export class OnboardingController {
 	}
 
 	@Get(":userId")
+	@Roles(Role.Admin, Role.User)
 	@ApiOperation({ summary: "Get onboarding by user ID" })
 	@ApiParam({
 		name: "userId",
@@ -68,11 +84,16 @@ export class OnboardingController {
 		description: "Returns the onboarding record for the specified user",
 		type: Onboarding,
 	})
-	findOne(@Param("userId") userId: string): Promise<Onboarding | null> {
+	findOne(
+		@Param("userId") userId: string,
+		@CurrentUser() user: AuthenticatedUser,
+	): Promise<Onboarding | null> {
+		assertSelfOrAdmin(user, userId);
 		return this.onboardingService.findByUserId(userId);
 	}
 
 	@Patch(":userId")
+	@Roles(Role.Admin, Role.User)
 	@ApiOperation({ summary: "Update an onboarding record" })
 	@ApiParam({
 		name: "userId",
@@ -86,11 +107,14 @@ export class OnboardingController {
 	update(
 		@Param("userId") userId: string,
 		@Body() updateOnboardingDto: UpdateOnboardingDto,
+		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
+		assertSelfOrAdmin(user, userId);
 		return this.onboardingService.update(userId, updateOnboardingDto);
 	}
 
 	@Patch(":userId/step/1")
+	@Roles(Role.Admin, Role.User)
 	@ApiOperation({ summary: "Update step 1 - Personal Information" })
 	@ApiParam({
 		name: "userId",
@@ -108,11 +132,14 @@ export class OnboardingController {
 	updateStep1(
 		@Param("userId") userId: string,
 		@Body() personalInfo: PersonalInfoDto,
+		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
+		assertSelfOrAdmin(user, userId);
 		return this.onboardingService.updateStep(userId, 1, personalInfo);
 	}
 
 	@Patch(":userId/step/2")
+	@Roles(Role.Admin, Role.User)
 	@ApiOperation({ summary: "Update step 2 - Health Information" })
 	@ApiParam({
 		name: "userId",
@@ -130,11 +157,14 @@ export class OnboardingController {
 	updateStep2(
 		@Param("userId") userId: string,
 		@Body() healthInfo: HealthInfoDto,
+		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
+		assertSelfOrAdmin(user, userId);
 		return this.onboardingService.updateStep(userId, 2, healthInfo);
 	}
 
 	@Patch(":userId/step/3")
+	@Roles(Role.Admin, Role.User)
 	@ApiOperation({ summary: "Update step 3 - Training Preferences" })
 	@ApiParam({
 		name: "userId",
@@ -152,11 +182,14 @@ export class OnboardingController {
 	updateStep3(
 		@Param("userId") userId: string,
 		@Body() trainingPreferences: TrainingPreferencesDto,
+		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
+		assertSelfOrAdmin(user, userId);
 		return this.onboardingService.updateStep(userId, 3, trainingPreferences);
 	}
 
 	@Post(":userId/assign-plan")
+	@Roles(Role.Admin, Role.User)
 	@ApiOperation({
 		summary: "Assign a plan automatically based on onboarding data",
 	})
@@ -183,11 +216,16 @@ export class OnboardingController {
 			},
 		},
 	})
-	assignPlan(@Param("userId") userId: string) {
+	assignPlan(
+		@Param("userId") userId: string,
+		@CurrentUser() user: AuthenticatedUser,
+	) {
+		assertSelfOrAdmin(user, userId);
 		return this.onboardingService.assignPlanBasedOnOnboarding(userId);
 	}
 
 	@Post("me/assign-plan")
+	@Roles(Role.Admin, Role.User)
 	@ApiOperation({
 		summary: "Assign a plan automatically for the current authenticated user",
 	})
@@ -222,6 +260,7 @@ export class OnboardingController {
 	}
 
 	@Delete(":userId")
+	@Roles(Role.Admin)
 	@ApiOperation({ summary: "Delete an onboarding record" })
 	@ApiParam({
 		name: "userId",

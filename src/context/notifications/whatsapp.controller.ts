@@ -1,10 +1,16 @@
-import { Controller, Get, Post, Req, Sse } from "@nestjs/common";
+import { Controller, Get, Post, Req, Sse, UseGuards } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import axios from "axios";
 import { Observable } from "rxjs";
 
+import { Role } from "@/src/context/shared/constants/roles.constant";
+import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
+import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
+
 @ApiTags("whatsapp")
+@Roles(Role.Admin)
+@UseGuards(RolesGuard)
 @Controller("whatsapp")
 export class WhatsAppController {
     constructor(private readonly configService: ConfigService) {}

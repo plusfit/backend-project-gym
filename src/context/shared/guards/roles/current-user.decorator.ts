@@ -1,17 +1,26 @@
 import { createParamDecorator, ExecutionContext, UnauthorizedException } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import jwt from "jsonwebtoken";
 
 export const CurrentUser = createParamDecorator(
     (data: string | undefined, ctx: ExecutionContext) => {
         const request = ctx.switchToHttp().getRequest();
-        const authHeader = request.headers["authorization"];
 
-        if (!authHeader) {
+        if (request.user) {
+            return data ? request.user[data] : request.user;
+        }
+
+        const authHeader = request.headers?.["authorization"];
+        const queryToken = (request.query as Record<string, string> | undefined)?.["token"];
+        let token: string | undefined;
+
+        if (authHeader) {
+            token = authHeader.split(" ")[1];
+        } else if (queryToken) {
+            token = queryToken;
+        } else {
             throw new UnauthorizedException("Encabezado de autorización no encontrado");
         }
 
-        const token = authHeader.split(" ")[1];
         if (!token) {
             throw new UnauthorizedException("Token no encontrado");
         }
@@ -24,6 +33,7 @@ export const CurrentUser = createParamDecorator(
             }
 
             const decoded = jwt.verify(token, secret) as any;
+            request.user = decoded;
 
             // Si se especifica un campo específico (ej: 'role', 'email'), devolver solo ese campo
             if (data) {

@@ -30,6 +30,8 @@ export class FeedbackController {
   // ========== RUTAS DE CLIENTE ==========
 
   @Post()
+  @Roles(Role.Admin, Role.User)
+  @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Enviar feedback / sugerencia (cliente autenticado)' })
   @ApiResponse({ status: 201, description: 'Feedback enviado' })
   @ApiResponse({ status: 400, description: 'Datos inválidos o límite diario alcanzado' })

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -12,6 +13,11 @@ import {
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 import { Role } from '@/src/context/shared/constants/roles.constant';
+import { CurrentUser } from '@/src/context/shared/guards/roles/current-user.decorator';
+import {
+  assertSelfOrAdmin,
+  AuthenticatedUser,
+} from '@/src/context/shared/guards/roles/ownership.utils';
 import { Roles } from '@/src/context/shared/guards/roles/roles.decorator';
 import { RolesGuard } from '@/src/context/shared/guards/roles/roles.guard';
 
@@ -64,6 +70,8 @@ export class RewardsController {
   }
 
   @Get('catalog')
+  @Roles(Role.Admin, Role.User)
+  @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener catálogo público de premios habilitados' })
   @ApiResponse({ status: 200, description: 'Lista de premios disponibles para canje' })
   async getCatalog() {
@@ -137,10 +145,23 @@ export class RewardsController {
   // ========== RUTAS DE CANJES ==========
 
   @Post('exchange')
+  @Roles(Role.Admin, Role.User)
+  @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Realizar canje de premio' })
   @ApiResponse({ status: 201, description: 'Canje realizado exitosamente' })
   @ApiResponse({ status: 400, description: 'Error en el canje (puntos insuficientes, premio no disponible, etc.)' })
-  async realizarExchange(@Body() createExchangeDto: CreateExchangeDto) {
+  async realizarExchange(
+    @Body() createExchangeDto: CreateExchangeDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    assertSelfOrAdmin(
+      user,
+      createExchangeDto.clientId,
+      'Solo puedes realizar canjes para tu propia cuenta',
+    );
+    if (user?.role !== Role.Admin && createExchangeDto.adminId) {
+      throw new ForbiddenException('No tienes permiso para especificar adminId');
+    }
     const result = await this.rewardsService.performExchange(createExchangeDto);
     
     return {
@@ -182,6 +203,8 @@ export class RewardsController {
   }
 
   @Patch('exchanges/:exchangeId/status')
+  @Roles(Role.Admin)
+  @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Actualizar estado de un canje' })
   @ApiResponse({ status: 200, description: 'Estado del canje actualizado exitosamente' })
   @ApiResponse({ status: 404, description: 'Canje no encontrado' })
@@ -200,9 +223,15 @@ export class RewardsController {
   }
 
   @Get('exchanges/client/:clienteId')
+  @Roles(Role.Admin, Role.User)
+  @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener canjes de un cliente específico' })
   @ApiResponse({ status: 200, description: 'Lista de canjes del cliente' })
-  async getExchangesClient(@Param('clienteId') clienteId: string) {
+  async getExchangesClient(
+    @Param('clienteId') clienteId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    assertSelfOrAdmin(user, clienteId);
     const exchanges = await this.rewardsService.findExchangesByClientId(clienteId);
     return {
       success: true,

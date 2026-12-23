@@ -1,10 +1,16 @@
-import { Controller, Delete, Get, Param, Query } from "@nestjs/common";
+import { Controller, Delete, Get, Param, Query, UseGuards } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
+
+import { Role } from "@/src/context/shared/constants/roles.constant";
+import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
+import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
 import { CategoriesService } from "./categories.service";
 import { GetCategoriesDto } from "./dto/get-categories.dto";
 
 @ApiTags("categories")
+@Roles(Role.Admin)
+@UseGuards(RolesGuard)
 @Controller("categories")
 export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}

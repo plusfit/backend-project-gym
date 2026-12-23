@@ -10,6 +10,7 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
   UsePipes,
   ValidationPipe,
 } from "@nestjs/common";
@@ -30,9 +31,9 @@ import { UpdateRoutineQueryDto } from "@/src/context/routines/dto/update-routine
 import { UpdateSubRoutineDto } from "@/src/context/routines/dto/update-sub-routine.dto";
 import { RoutinesService } from "@/src/context/routines/services/routines.service";
 import { SubRoutinesService } from "@/src/context/routines/services/sub-routines.service";
-// import { Role } from "@/src/context/shared/constants/roles.constant";
-// import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
-// import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
+import { Role } from "@/src/context/shared/constants/roles.constant";
+import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
+import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 import { validateMongoId } from "@/src/context/shared/utils/validateMongoId.validator";
 
 import { CreateRoutineDto } from "./dto/create-routine.dto";
@@ -49,8 +50,8 @@ export class RoutinesController {
 	) {}
 
 	@Post()
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Crear una nueva rutina" })
 	@ApiResponse({ status: 201, description: "Rutina creada exitosamente." })
 	@ApiResponse({ status: 400, description: "Datos inválidos." })
@@ -71,8 +72,8 @@ export class RoutinesController {
 	}
 
 	@Delete(":id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Eliminar una rutina por ID" })
 	@ApiResponse({ status: 200, description: "Rutina eliminada exitosamente." })
 	@ApiResponse({ status: 404, description: "Rutina no encontrada." })
@@ -93,8 +94,8 @@ export class RoutinesController {
 	}
 
 	@Get("")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	@ApiOperation({
 		summary: "Obtener todas las rutinas con paginación y filtros",
 	})
@@ -154,8 +155,8 @@ export class RoutinesController {
 	}
 
 	@Get(":id")
-	// @Roles(Role.Admin, Role.Client)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Obtener una rutina por ID" })
 	@ApiResponse({ status: 200, description: "Rutina encontrada." })
 	@ApiResponse({ status: 404, description: "Rutina no encontrada." })
@@ -176,8 +177,8 @@ export class RoutinesController {
 	}
 
 	@Put(":id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Actualizar una rutina por ID" })
 	@ApiResponse({ status: 200, description: "Rutina actualizada exitosamente." })
 	@ApiResponse({ status: 404, description: "Rutina no encontrada." })
@@ -208,8 +209,8 @@ export class RoutinesController {
 
 	//assing routine to a client
 	@Post("assign/:id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Asignar una rutina a un cliente" })
 	@ApiResponse({ status: 200, description: "Rutina asignada exitosamente." })
 	@ApiResponse({ status: 404, description: "Rutina no encontrada." })
@@ -250,8 +251,8 @@ export class RoutinesController {
 	}
 
 	@Post("subRoutine")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Crear una nueva sub-rutina" })
 	@ApiResponse({ status: 201, description: "Sub-rutina creada exitosamente." })
 	@ApiResponse({ status: 400, description: "Datos inválidos." })
@@ -272,8 +273,8 @@ export class RoutinesController {
 	}
 
 	@Delete("subRoutine/:id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Eliminar una rutina por ID" })
 	@ApiResponse({ status: 200, description: "Rutina eliminada exitosamente." })
 	@ApiResponse({ status: 404, description: "Rutina no encontrada." })
@@ -295,8 +296,8 @@ export class RoutinesController {
 	}
 
 	@Get("subRoutine")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({
 		summary: "Obtener todas las rutinas con paginación y filtros",
 	})
@@ -353,8 +354,8 @@ export class RoutinesController {
 	}
 
 	@Get("subRoutine/:id")
-	// @Roles(Role.Admin, Role.Client)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin, Role.User)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Obtener una rutina por ID" })
 	@ApiResponse({ status: 200, description: "Rutina encontrada." })
 	@ApiResponse({ status: 404, description: "Rutina no encontrada." })
@@ -371,8 +372,8 @@ export class RoutinesController {
 	}
 
 	@Put("subRoutine/:id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Actualizar una rutina por ID" })
 	@ApiResponse({ status: 200, description: "Rutina actualizada exitosamente." })
 	@ApiResponse({ status: 404, description: "Rutina no encontrada." })
@@ -409,15 +410,15 @@ export class RoutinesController {
 	}
 
 	@Delete("exercise/:id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	deleteExercise(@Param("id") id: string) {
 		return this.subRoutinesService.deleteExercise(id);
 	}
 
 	@Get("routinesBySubroutine/:id")
-	// @Roles(Role.Admin)
-	// @UseGuards(RolesGuard)
+	@Roles(Role.Admin)
+	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Obtener listado de rutinas por ID de Subrutina." })
 	@ApiResponse({ status: 200, description: "Lista de rutinas." })
 	@ApiResponse({ status: 404, description: "Subrutina no encontrada." })
