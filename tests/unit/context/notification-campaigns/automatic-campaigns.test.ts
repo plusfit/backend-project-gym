@@ -264,6 +264,30 @@ describe("Automatic campaigns", () => {
       expect(nextWeek?.added).toBe(2);
     });
 
+    it("excludes clients without a plan, which the manual overdue filter keeps", async () => {
+      const debtor = client({ name: "Debe", availableDays: 0, phone: "099000320" });
+      const withoutPlan = [undefined, null, ""].map((planId, i) => ({
+        ...client({ availableDays: 0, phone: `09900033${i}` }),
+        planId,
+      }));
+      const { service, repository, clientModel } = setup([debtor, ...withoutPlan]);
+      const weekly = new OverduePaymentCampaignService(clientModel as never, service);
+
+      await weekly.generateWeeklyCampaign(NOW);
+      const manual = await service.create(
+        {
+          title: "Atrasados",
+          reason: "overdue_payment",
+          messageTemplate: "Hola {nombre}",
+          filters: { overdue: true },
+        } as any,
+        { id: "admin-1", name: "Staff" },
+      );
+
+      expect(manual.campaign.counts.total).toBe(4);
+      expect(recipientsOf(repository, "overdue_payment:2026-W52")).toEqual([debtor._id]);
+    });
+
     it("creates no campaign in a week without overdue clients", async () => {
       const { service, repository, clientModel } = setup([client({ availableDays: 3 })]);
       const weekly = new OverduePaymentCampaignService(clientModel as never, service);

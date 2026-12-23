@@ -27,12 +27,16 @@ export class OverduePaymentCampaignService {
      * Builds this week's payment reminder campaign (periodKey
      * `overdue_payment:<ISO year-week>`) with the clients the bulk-send
      * `overdue` filter selects: CLIENT role, enabled, availableDays <= 0.
+     * Clients without a plan are left out: availableDays starts at 0, so a new
+     * client would be reminded of a payment they never owed.
      * Running it again in the same week only appends new overdue clients.
      */
     @Cron(OVERDUE_PAYMENT_CRON, { timeZone: CAMPAIGN_TIMEZONE })
     async generateWeeklyCampaign(now: Date = new Date()): Promise<AppendResult | null> {
         try {
-            const clients = await this.clientModel.find(clientQueryForFilters({ overdue: true })).exec();
+            const clients = await this.clientModel
+                .find({ ...clientQueryForFilters({ overdue: true }), planId: { $nin: [null, ""] } })
+                .exec();
             const result = await this.campaignsService.appendToAutomaticCampaign(
                 CampaignReason.OVERDUE_PAYMENT,
                 clients,

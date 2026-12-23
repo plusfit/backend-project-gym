@@ -68,7 +68,7 @@ Period keys use the America/Montevideo calendar.
 | `birthday` | daily cron 01:00 | Birthday today, enabled, not greeted this year | `birthday:YYYY-MM-DD` |
 | `first_time` | daily cron 01:00 and onboarding completion | Registered yesterday (cron, never welcomed before) or just onboarded | `first_time:YYYY-MM-DD` |
 | `weekly_goal` | gym access | Completed the plan's weekly attendance | `weekly_goal:YYYY-MM-DD` |
-| `overdue_payment` | Mondays 09:00 | Bulk-send `overdue` filter: CLIENT role, enabled, `availableDays <= 0` | `overdue_payment:YYYY-Www` |
+| `overdue_payment` | Mondays 09:00 | Bulk-send `overdue` filter: CLIENT role, enabled, `availableDays <= 0`; only clients with a plan | `overdue_payment:YYYY-Www` |
 
 Each generator creates the campaign of the period with that reason's default
 message when it is missing, and appends clients idempotently. The "already
