@@ -14,20 +14,28 @@ import {
     Request,
     UseGuards,
 } from "@nestjs/common";
-import { ApiConsumes, ApiTags } from "@nestjs/swagger";
+import { ApiConsumes, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { ApiOperation, ApiResponse } from "@nestjs/swagger";
 import busboy from "busboy";
 import type { FastifyRequest } from "fastify";
 
 import { Role } from "@/src/context/shared/constants/roles.constant";
+import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
 import { BulkSendDto } from "./dto/bulk-send.dto";
 import { CreateNotificationDto } from "./dto/create-notification.dto";
+import { toNotificationActor, toNotificationListFilters } from "./dto/notification-list.dto";
 import { TestSendDto } from "./dto/test-send.dto";
 import { UpdateNotificationDto } from "./dto/update-notification.dto";
+import {
+    RECENT_CONTACT_DAYS,
+    UNDO_SENT_WINDOW_MINUTES,
+    UNDO_WINDOW_EXPIRED_MESSAGE,
+} from "./notifications.constants";
 import { NotificationsService } from "./notifications.service";
+import { NotificationReason, NotificationStatus } from "./schemas/notification.schema";
 import { InactivityCheckService } from "./services/inactivity-check.service";
 
 @ApiTags("notifications")
@@ -50,23 +58,85 @@ export class NotificationsController {
     }
 
     @Get()
-    @ApiOperation({ summary: "Get all notifications" })
+    @ApiResponse({ status: 403, description: "Admin role required" })
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
+    @ApiOperation({
+        summary: "Get all notifications",
+        description:
+            "Paginated work queue. Each item carries `clientLastContact` ({ sentAt, reason, sentByName } | null): " +
+            "the most recent OTHER sent notification of that client. The admin warns when it is within " +
+            `RECENT_CONTACT_DAYS (${RECENT_CONTACT_DAYS}) days. The response also carries ` +
+            "`summary: { total, sent, pending }` for the applied filters.",
+    })
+    @ApiQuery({ name: "page", required: false, type: Number })
+    @ApiQuery({ name: "limit", required: false, type: Number })
+    @ApiQuery({ name: "status", required: false, enum: [...Object.values(NotificationStatus), "ALL"] })
+    @ApiQuery({ name: "reason", required: false, enum: NotificationReason })
+    @ApiQuery({ name: "sentBy", required: false, description: "Staff user id (sentBy.id)" })
+    @ApiQuery({
+        name: "from",
+        required: false,
+        description: "ISO 8601 date. Applies to sentAt for sent notifications and createdAt for pending ones.",
+    })
+    @ApiQuery({
+        name: "to",
+        required: false,
+        description: "ISO 8601 date, inclusive. A bare day (YYYY-MM-DD) covers that whole day (UTC).",
+    })
+    @ApiQuery({ name: "searchQ", required: false, description: "Case-insensitive match on name" })
     @ApiResponse({
         status: 200,
-        description: "Returns paginated notifications",
+        description: "Returns { data, total, page, limit, summary }",
     })
+    @ApiResponse({ status: 400, description: "Invalid filter value" })
     async findAll(
         @Query("page") page: number = 1,
         @Query("limit") limit: number = 10,
         @Query("status") status?: string,
         @Query("searchQ") searchQ?: string,
+        @Query("reason") reason?: string,
+        @Query("sentBy") sentBy?: string,
+        @Query("from") from?: string,
+        @Query("to") to?: string,
     ) {
-        return await this.notificationsService.findAll(
-            Number(page),
-            Number(limit),
-            status,
-            searchQ,
-        );
+        const filters = toNotificationListFilters({ status, reason, sentBy, from, to, searchQ });
+        return await this.notificationsService.findAll(Number(page), Number(limit), filters);
+    }
+
+    @Post(":id/mark-sent")
+    @ApiResponse({ status: 403, description: "Admin role required" })
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: "Mark a notification as sent by the current staff user",
+        description:
+            "Sets status COMPLETED, sentAt=now, sentBy=current user and records a `sent` attempt. " +
+            "Idempotent: an already COMPLETED notification is returned unchanged.",
+    })
+    @ApiResponse({ status: 200, description: "Returns the notification" })
+    @ApiResponse({ status: 404, description: "Notification not found" })
+    async markSent(@Param("id") id: string, @CurrentUser() user: any) {
+        return await this.notificationsService.markSent(id, toNotificationActor(user));
+    }
+
+    @Post(":id/undo-sent")
+    @ApiResponse({ status: 403, description: "Admin role required" })
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: "Undo a mark-sent",
+        description:
+            `Allowed only within ${UNDO_SENT_WINDOW_MINUTES} minutes of sentAt: reverts status to PENDING, ` +
+            "clears sentAt/sentBy and records an `undone` attempt. A notification that is not sent is returned unchanged.",
+    })
+    @ApiResponse({ status: 200, description: "Returns the notification" })
+    @ApiResponse({ status: 404, description: "Notification not found" })
+    @ApiResponse({ status: 409, description: UNDO_WINDOW_EXPIRED_MESSAGE })
+    async undoSent(@Param("id") id: string, @CurrentUser() user: any) {
+        return await this.notificationsService.undoSent(id, toNotificationActor(user));
     }
 
     @Post("bulk-upload")
@@ -175,6 +245,9 @@ export class NotificationsController {
     }
 
     @Post("check-inactivity")
+    @ApiResponse({ status: 403, description: "Admin role required" })
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
     @ApiOperation({ summary: "Manually trigger inactivity check" })
     @ApiResponse({
         status: 200,
