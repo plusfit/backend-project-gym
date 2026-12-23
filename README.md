@@ -107,6 +107,19 @@ If you want to stop developing, you can stop the service running:
 docker-compose down
 ```
 
+### 🤖 AI assistant
+
+The `/ai` endpoints use the OpenAI API. Without `OPENAI_API_KEY` the service still boots and only `POST /ai/chat` answers `503`.
+
+| Variable                 | Required | Default              |
+| ------------------------ | -------- | -------------------- |
+| `OPENAI_API_KEY`         | For chat | -                    |
+| `OPENAI_MODEL`           | No       | `gpt-4o-mini`        |
+| `AI_DAILY_MESSAGE_LIMIT` | No       | `40`                 |
+| `AI_ASSISTANT_NAME`      | No       | `Asistente Plusfit`  |
+
+The daily limit counts messages per client and calendar day in `America/Montevideo`.
+
 ## ⚙️ Building
 
 ```bash

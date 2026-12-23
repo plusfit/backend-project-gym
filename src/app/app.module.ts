@@ -9,6 +9,7 @@ import { MongooseModule } from "@nestjs/mongoose";
 import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from "nestjs-pino";
 
+import { AiModule } from "@/src/context/ai/ai.module";
 import { AuthModule } from "@/src/context/auth/auth.module";
 import { AuthMiddleware } from "@/src/context/auth/middlewares/auth.middleware";
 import { ClientsModule } from "@/src/context/clients/clients.module";
@@ -79,6 +80,7 @@ import { AppConfigModule } from "../context/config/config.module";
     FeedbackModule,
     PaymentsModule,
     NotificationsModule,
+    AiModule,
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
       // eslint-disable-next-line @typescript-eslint/require-await
