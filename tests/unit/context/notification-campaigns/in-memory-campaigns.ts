@@ -118,6 +118,15 @@ export class InMemoryCampaignsRepository implements CampaignsRepository {
     return clone(row);
   }
 
+  async applyClientTransition(clientId: string, filters: CampaignListFilters, transition: RecipientTransition) {
+    const campaignIds = (await this.findCampaigns(filters)).map((campaign) => campaign._id);
+    const rows = this.recipients.filter(
+      (r) => r.clientId === clientId && campaignIds.includes(r.campaignId) && sift(transition.guard)(r),
+    );
+    for (const row of rows) await this.applyTransition(row.campaignId, row._id, transition);
+    return rows.length;
+  }
+
   async findLatestSent(clientIds: string[], perClient: number): Promise<SentRecipient[]> {
     return clientIds.flatMap((clientId) =>
       this.recipients

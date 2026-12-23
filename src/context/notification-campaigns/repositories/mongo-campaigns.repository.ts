@@ -173,6 +173,31 @@ export class MongoCampaignsRepository implements CampaignsRepository {
             .exec()) as unknown as RecipientRecord | null;
     }
 
+    async applyClientTransition(
+        clientId: string,
+        filters: CampaignListFilters,
+        transition: RecipientTransition,
+    ): Promise<number> {
+        const [client] = toObjectIds([clientId]);
+        if (!client) return 0;
+
+        // Starts from the client's own recipients: most accesses have none and stop here.
+        const recipientQuery = { clientId: client, ...transition.guard };
+        const candidates = await this.recipientModel.find(recipientQuery).distinct("campaignId").exec();
+        if (candidates.length === 0) return 0;
+
+        const campaigns = await this.campaignModel
+            .find({ ...buildCampaignListQuery(filters), _id: { $in: candidates } })
+            .distinct("_id")
+            .exec();
+        if (campaigns.length === 0) return 0;
+
+        const result = await this.recipientModel
+            .updateMany({ ...recipientQuery, campaignId: { $in: campaigns } }, transition.update)
+            .exec();
+        return result.modifiedCount;
+    }
+
     async findLatestSent(clientIds: string[], perClient: number): Promise<SentRecipient[]> {
         const ids = toObjectIds(clientIds);
         if (ids.length === 0) return [];

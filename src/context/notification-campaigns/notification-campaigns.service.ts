@@ -373,6 +373,22 @@ export class NotificationCampaignsService {
     }
 
     /**
+     * Takes a client who came back to the gym out of the open automatic
+     * inactivity campaigns where they are still pending. Returns how many.
+     */
+    async removeReturnedClient(clientId: string): Promise<number> {
+        return this.repository.applyClientTransition(
+            clientId,
+            {
+                reason: CampaignReason.INACTIVITY,
+                source: CampaignSource.AUTOMATIC,
+                status: CampaignStatus.OPEN,
+            },
+            removeTransition(SYSTEM_ACTOR, new Date()),
+        );
+    }
+
+    /**
      * Which of `clientIds` already are recipients of an automatic campaign of
      * `reason` created at or after `since` (ever when null).
      */

@@ -83,6 +83,15 @@ export interface CampaignsRepository {
         recipientId: string,
         transition: RecipientTransition,
     ): Promise<RecipientRecord | null>;
+    /**
+     * Applies the transition to the client's recipients that match its guard in
+     * the campaigns selected by `filters`; returns how many changed.
+     */
+    applyClientTransition(
+        clientId: string,
+        filters: CampaignListFilters,
+        transition: RecipientTransition,
+    ): Promise<number>;
     /** Up to `perClient` most recent sent recipients per client, newest first. */
     findLatestSent(clientIds: string[], perClient: number): Promise<SentRecipient[]>;
     /** Which of `clientIds` already are recipients of one of `campaignIds`. */

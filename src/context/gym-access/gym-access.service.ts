@@ -358,6 +358,13 @@ export class GymAccessService {
 			this.logger.error('Error deleting pending notifications', { error, clientId });
 		}
 
+		// The client is back: nobody should write them the inactivity message anymore
+		try {
+			await this.campaignsService.removeReturnedClient(clientId);
+		} catch (error) {
+			this.logger.error('Error removing client from the open inactivity campaigns', { error, clientId });
+		}
+
 		return {
 			message: AccessErrorMessages.SUCCESSFUL_ACCESS,
 			authorize: true,

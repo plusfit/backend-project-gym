@@ -74,6 +74,12 @@ Each generator creates the campaign of the period with that reason's default
 message when it is missing, and appends clients idempotently. The "already
 contacted" rules look at both automatic campaigns and legacy notifications.
 
+On a successful gym entry the client's `pending` recipients in **open**
+`inactivity` automatic campaigns become `removed` (by `Sistema`). They still
+count in `total` and can be restored. Sent recipients, closed campaigns and
+manual campaigns do not change. A removed recipient still counts for the 14-day
+inactivity rule.
+
 ## Legacy notifications
 
 Stored `Notification` documents are not migrated or rewritten, and no new ones
