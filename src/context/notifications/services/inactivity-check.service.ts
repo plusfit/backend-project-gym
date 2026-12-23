@@ -163,7 +163,7 @@ export class InactivityCheckService {
 
             const result = await this.campaignsService.appendToAutomaticCampaign(reason, candidates, { now });
             this.logger.log(
-                `${result.campaign.periodKey}: ${clients.length} clients found, ${result.added} added, ${result.skipped.length} without a valid phone`,
+                `${result.campaign?.periodKey ?? `${reason} (no campaign)`}: ${clients.length} clients found, ${result.added} added, ${result.skipped.length} without a valid phone`,
             );
             return { found: clients.length, added: result.added, errors: 0 };
         } catch (error) {

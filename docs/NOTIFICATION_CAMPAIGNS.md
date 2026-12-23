@@ -74,6 +74,9 @@ Each generator creates the campaign of the period with that reason's default
 message when it is missing, and appends clients idempotently. The "already
 contacted" rules look at both automatic campaigns and legacy notifications.
 
+No campaign is created when none of the clients has a valid phone; the skipped
+clients are only counted in the log.
+
 On a successful gym entry the client's `pending` recipients in **open**
 `inactivity` automatic campaigns become `removed` (by `Sistema`). They still
 count in `total` and can be restored. Sent recipients, closed campaigns and

@@ -39,7 +39,7 @@ export class OverduePaymentCampaignService {
                 { now },
             );
             this.logger.log(
-                `${result.campaign.periodKey}: ${clients.length} overdue clients, ${result.added} added, ${result.skipped.length} skipped`,
+                `${result.campaign?.periodKey ?? "No campaign"}: ${clients.length} overdue clients, ${result.added} added, ${result.skipped.length} skipped`,
             );
             return result;
         } catch (error) {

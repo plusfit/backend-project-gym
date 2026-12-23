@@ -74,7 +74,8 @@ export interface CampaignListQuery {
 }
 
 export interface AppendResult {
-    campaign: CampaignView;
+    /** Null when no client had a valid phone: an automatic campaign is never created empty. */
+    campaign: CampaignView | null;
     /** Recipients actually inserted: clients already in the campaign are not counted. */
     added: number;
     skipped: SkippedRecipient[];
@@ -341,7 +342,8 @@ export class NotificationCampaignsService {
 
     /**
      * Appends clients to the automatic campaign of `reason` for the period of
-     * `now`, creating it with that reason's default message when missing.
+     * `now`, creating it with that reason's default message when missing and at
+     * least one client has a valid phone.
      * Idempotent per client: a client already in the campaign is left as is.
      */
     async appendToAutomaticCampaign(
@@ -350,6 +352,15 @@ export class NotificationCampaignsService {
         options: AppendOptions = {},
     ): Promise<AppendResult> {
         const now = options.now ?? new Date();
+        const periodKey = automaticPeriodKey(reason, now);
+        const clientIds = [...new Set(clients.map((client) => String(client._id)))];
+
+        const reachable = resolveRecipients(clientIds, clients);
+        if (reachable.recipients.length === 0) {
+            this.warnSkipped(periodKey, reachable.skipped);
+            return { campaign: null, added: 0, skipped: reachable.skipped };
+        }
+
         const defaults = AUTOMATIC_CAMPAIGN_DEFAULTS[reason];
         const campaign = await this.repository.findOrCreateByPeriodKey({
             title: defaults.title,
@@ -357,18 +368,13 @@ export class NotificationCampaignsService {
             messageTemplate: defaults.messageTemplate,
             source: CampaignSource.AUTOMATIC,
             filters: null,
-            periodKey: automaticPeriodKey(reason, now),
+            periodKey,
             status: CampaignStatus.OPEN,
             createdBy: null,
         });
 
-        const clientIds = [...new Set(clients.map((client) => String(client._id)))];
         const { added, skipped } = await this.insertResolved(campaign, clientIds, clients, SYSTEM_ACTOR, now);
-        if (skipped.length > 0) {
-            this.logger.warn(
-                `${campaign.periodKey}: ${skipped.length} client(s) without a valid phone were not added`,
-            );
-        }
+        this.warnSkipped(periodKey, skipped);
         return { campaign: await this.withCounts(campaign), added, skipped };
     }
 
@@ -400,6 +406,11 @@ export class NotificationCampaignsService {
         if (clientIds.length === 0) return new Set();
         const campaignIds = await this.repository.findCampaignIds(reason, CampaignSource.AUTOMATIC, since);
         return new Set(await this.repository.findClientIdsInCampaigns(campaignIds, clientIds));
+    }
+
+    private warnSkipped(periodKey: string, skipped: SkippedRecipient[]) {
+        if (skipped.length === 0) return;
+        this.logger.warn(`${periodKey}: ${skipped.length} client(s) without a valid phone were not added`);
     }
 
     private async insertResolved(

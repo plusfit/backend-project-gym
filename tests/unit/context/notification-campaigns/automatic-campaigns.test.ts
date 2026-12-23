@@ -86,7 +86,7 @@ describe("Automatic campaigns", () => {
         status: "open",
       });
       expect([first.added, second.added, third.added]).toEqual([1, 1, 0]);
-      expect(third.campaign.counts).toEqual({ total: 2, sent: 0, pending: 2, removed: 0 });
+      expect(third.campaign?.counts).toEqual({ total: 2, sent: 0, pending: 2, removed: 0 });
       expect(repository.recipients[0].attempts).toEqual([
         { at: NOW, by: { id: "system", name: "Sistema" }, action: "added" },
       ]);
@@ -105,6 +105,30 @@ describe("Automatic campaigns", () => {
       expect(repository.campaigns.map((c) => c.periodKey)).toEqual(["first_time:2026-12-21", "first_time:2026-12-22"]);
       expect(next.added).toBe(1);
       expect(next.skipped).toEqual([{ clientId: nophone._id, name: "Cliente", reason: "no_phone" }]);
+    });
+
+    it("does not create a campaign when no client has a valid phone, and reports who was skipped", async () => {
+      const nophone = client({ name: "Sin", phone: null });
+      const invalid = client({ name: "Mal", phone: "123" });
+      const { service, repository } = setup([nophone, invalid]);
+      const warn = vi.spyOn((service as any).logger, "warn").mockImplementation(() => undefined);
+
+      for (const reason of Object.keys(AUTOMATIC_CAMPAIGN_DEFAULTS)) {
+        const result = await service.appendToAutomaticCampaign(reason as any, [nophone, invalid]);
+
+        expect(result).toEqual({
+          campaign: null,
+          added: 0,
+          skipped: [
+            { clientId: nophone._id, name: "Sin", reason: "no_phone" },
+            { clientId: invalid._id, name: "Mal", reason: "invalid_phone" },
+          ],
+        });
+        expect(warn).toHaveBeenLastCalledWith(
+          `${automaticPeriodKey(reason as any, NOW)}: 2 client(s) without a valid phone were not added`,
+        );
+      }
+      expect(repository.campaigns).toEqual([]);
     });
 
     it("keeps the default texts with {nombre} for every automatic reason", () => {
@@ -188,6 +212,22 @@ describe("Automatic campaigns", () => {
       expect(recipientsOf(repository, "first_time:2026-12-21")).toEqual([fresh._id]);
     });
 
+    it("creates no empty inactivity campaign on consecutive nights for a client without a phone", async () => {
+      const nophone = client({ lastAccess: daysAgo(9), phone: null });
+      const { inactivity, repository } = generators([nophone]);
+
+      const results = [
+        await inactivity.checkInactivity(NOW),
+        await inactivity.checkInactivity(new Date(NOW.getTime() + DAY)),
+      ];
+
+      expect(repository.campaigns).toEqual([]);
+      expect(results).toEqual([
+        { found: 1, added: 0, errors: 0 },
+        { found: 1, added: 0, errors: 0 },
+      ]);
+    });
+
     it("runs inactivity, birthdays and first time from the daily cron", async () => {
       const inactive = client({ lastAccess: daysAgo(9), phone: "099000240" });
       const { inactivity, repository } = generators([inactive]);
@@ -220,8 +260,18 @@ describe("Automatic campaigns", () => {
       });
       expect(recipientsOf(repository, "overdue_payment:2026-W52")).toEqual([overdue._id, longOverdue._id]);
       expect(rerun?.added).toBe(0);
-      expect(nextWeek?.campaign.periodKey).toBe("overdue_payment:2026-W53");
+      expect(nextWeek?.campaign?.periodKey).toBe("overdue_payment:2026-W53");
       expect(nextWeek?.added).toBe(2);
+    });
+
+    it("creates no campaign in a week without overdue clients", async () => {
+      const { service, repository, clientModel } = setup([client({ availableDays: 3 })]);
+      const weekly = new OverduePaymentCampaignService(clientModel as never, service);
+
+      const result = await weekly.generateWeeklyCampaign(NOW);
+
+      expect(repository.campaigns).toEqual([]);
+      expect(result).toEqual({ campaign: null, added: 0, skipped: [] });
     });
 
     it("flags hasPaid in the detail once the client pays", async () => {
@@ -231,7 +281,7 @@ describe("Automatic campaigns", () => {
       const result = await weekly.generateWeeklyCampaign(NOW);
 
       clientModel.clients[0].availableDays = 30;
-      const detail = await service.detail(result!.campaign.id);
+      const detail = await service.detail(result!.campaign!.id);
 
       expect(detail.recipients[0].flags.hasPaid).toBe(true);
     });
