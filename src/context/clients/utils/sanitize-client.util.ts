@@ -4,6 +4,8 @@ const SENSITIVE_CLIENT_FIELDS = [
 	"plainPassword",
 ] as const;
 
+const MONGO_PATH_NOT_VIABLE_CODE = 28;
+
 export function stripSensitiveClientFields<T>(doc: T): T {
 	if (!doc || typeof doc !== "object") {
 		return doc;
@@ -82,7 +84,12 @@ export function buildSafeClientUpdate(
 			continue;
 		}
 
-		if (key === "userInfo" && value && typeof value === "object") {
+		if (
+			key === "userInfo" &&
+			value !== null &&
+			typeof value === "object" &&
+			!Array.isArray(value)
+		) {
 			Object.assign(
 				setFields,
 				buildUserInfoDotSet(value as Record<string, unknown>),
@@ -93,4 +100,61 @@ export function buildSafeClientUpdate(
 	}
 
 	return { $set: setFields };
+}
+
+export function hasUserInfoDotFields(update: Record<string, unknown>): boolean {
+	const setObj = update?.$set;
+	if (!setObj || typeof setObj !== "object") {
+		return false;
+	}
+	return Object.keys(setObj as Record<string, unknown>).some((key) =>
+		key.startsWith("userInfo."),
+	);
+}
+
+interface UpdatableClientModel<T> {
+	updateOne(
+		filter: Record<string, unknown>,
+		update: Record<string, unknown>,
+	): { exec(): Promise<unknown> };
+	findByIdAndUpdate(
+		id: string,
+		update: Record<string, unknown>,
+		options: { new: true },
+	): { exec(): Promise<T | null> };
+}
+
+/**
+ * Safely executes a client update containing dotted `userInfo.*` `$set` fields.
+ * If the document currently has `userInfo: null`, atomically initializes it to `{}`
+ * (using `$type: "null"` so existing objects are never overwritten under concurrency)
+ * before running `findByIdAndUpdate`, retrying once on MongoDB code 28 (PathNotViable)
+ * in case a concurrent writer set `userInfo: null` between the two writes.
+ */
+export async function applySafeClientUpdate<T>(
+	clientModel: UpdatableClientModel<T>,
+	id: string,
+	safeUpdate: Record<string, unknown>,
+): Promise<T | null> {
+	const needsNullGuard = hasUserInfoDotFields(safeUpdate);
+
+	const runUpdate = async (): Promise<T | null> => {
+		if (needsNullGuard) {
+			await clientModel
+				.updateOne({ _id: id, userInfo: { $type: "null" } }, { $set: { userInfo: {} } })
+				.exec();
+		}
+		return await clientModel
+			.findByIdAndUpdate(id, safeUpdate, { new: true })
+			.exec();
+	};
+
+	try {
+		return await runUpdate();
+	} catch (error: any) {
+		if (needsNullGuard && error?.code === MONGO_PATH_NOT_VIABLE_CODE) {
+			return await runUpdate();
+		}
+		throw error;
+	}
 }

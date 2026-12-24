@@ -1,3 +1,4 @@
+import { ServiceUnavailableException } from "@nestjs/common";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -254,11 +255,13 @@ describe("Item 1: Client schema and response sanitization", () => {
 			expect(selectedFields).toContain("+userInfo.password");
 		});
 
-		it("MongoClientsRepository.updateClient flattens partial userInfo to dot-notation $set so stored fields are never erased", async () => {
-			const exec = vi.fn().mockResolvedValue(buildRawClient());
-			const findByIdAndUpdate = vi.fn().mockReturnValue({ exec });
+		it("MongoClientsRepository.updateClient flattens partial userInfo to dot-notation $set, safely initializes userInfo: null, and retries on code 28 race", async () => {
+			const updateOneExec = vi.fn().mockResolvedValue({ modifiedCount: 1 });
+			const updateOne = vi.fn().mockReturnValue({ exec: updateOneExec });
+			const findExec = vi.fn().mockResolvedValue(buildRawClient());
+			const findByIdAndUpdate = vi.fn().mockReturnValue({ exec: findExec });
 			const repo = new MongoClientsRepository(
-				{ findByIdAndUpdate } as never,
+				{ findByIdAndUpdate, updateOne } as never,
 				{} as never,
 			);
 
@@ -267,6 +270,10 @@ describe("Item 1: Client schema and response sanitization", () => {
 				userInfo: { name: "Juan", phone: "099111222" },
 			} as unknown as Client);
 
+			expect(updateOne).toHaveBeenCalledWith(
+				{ _id: "507f1f77bcf86cd799439011", userInfo: { $type: "null" } },
+				{ $set: { userInfo: {} } },
+			);
 			expect(findByIdAndUpdate).toHaveBeenCalledWith(
 				"507f1f77bcf86cd799439011",
 				{
@@ -276,6 +283,33 @@ describe("Item 1: Client schema and response sanitization", () => {
 						"userInfo.phone": "099111222",
 					},
 				},
+				{ new: true },
+			);
+
+			// Concurrent race: another writer sets userInfo: null between updateOne and findByIdAndUpdate -> code 28 retry
+			updateOne.mockClear();
+			findExec
+				.mockRejectedValueOnce(Object.assign(new Error("Cannot create field"), { code: 28 }))
+				.mockResolvedValueOnce(buildRawClient());
+
+			await repo.updateClient("507f1f77bcf86cd799439011", {
+				userInfo: { name: "Retry" },
+			} as unknown as Client);
+
+			expect(updateOne).toHaveBeenCalledTimes(2);
+			expect(findExec).toHaveBeenCalledTimes(3);
+
+			// Explicit userInfo: null does NOT trigger null-to-object normalization
+			updateOne.mockClear();
+			findByIdAndUpdate.mockClear();
+			await repo.updateClient("507f1f77bcf86cd799439011", {
+				userInfo: null,
+			} as unknown as Client);
+
+			expect(updateOne).not.toHaveBeenCalled();
+			expect(findByIdAndUpdate).toHaveBeenCalledWith(
+				"507f1f77bcf86cd799439011",
+				{ $set: { userInfo: null } },
 				{ new: true },
 			);
 		});
@@ -292,16 +326,22 @@ describe("Item 1: Client schema and response sanitization", () => {
 			expect(token).toBe("stored-refresh-token");
 		});
 
-		it("MongoAuthRepository.updateUserInfo uses dot-notation $set so partial updates do not erase stored userInfo fields", async () => {
+		it("MongoAuthRepository.updateUserInfo normalizes userInfo: null before dot-notation $set", async () => {
+			const updateOneExec = vi.fn().mockResolvedValue({ modifiedCount: 1 });
+			const updateOne = vi.fn().mockReturnValue({ exec: updateOneExec });
 			const exec = vi.fn().mockResolvedValue(buildRawClient());
 			const findByIdAndUpdate = vi.fn().mockReturnValue({ exec });
-			const repo = new MongoAuthRepository({ findByIdAndUpdate } as never);
+			const repo = new MongoAuthRepository({ findByIdAndUpdate, updateOne } as never);
 
 			await repo.updateUserInfo("507f1f77bcf86cd799439011", {
 				name: "Google User",
 				avatarUrl: "https://example.com/g.png",
 			});
 
+			expect(updateOne).toHaveBeenCalledWith(
+				{ _id: "507f1f77bcf86cd799439011", userInfo: { $type: "null" } },
+				{ $set: { userInfo: {} } },
+			);
 			expect(findByIdAndUpdate).toHaveBeenCalledWith(
 				"507f1f77bcf86cd799439011",
 				{
@@ -417,10 +457,57 @@ describe("Item 1: Client schema and response sanitization", () => {
 			expect(decodedRefreshed.role).toBe("Admin");
 		});
 
-		it("googleLogin continues returning issued tokens and only passes updated userInfo fields", async () => {
+		it("refreshToken returns 503 ServiceUnavailableException on database/infrastructure failure while keeping 201 error shape for invalid/expired/mismatched tokens", async () => {
+			const validRefresh = jwt.sign(
+				{ _id: "507f1f77bcf86cd799439011", role: "Admin" },
+				REFRESH_SECRET,
+				{ expiresIn: "1h" },
+			);
+			const expiredRefresh = jwt.sign(
+				{ _id: "507f1f77bcf86cd799439011", role: "Admin" },
+				REFRESH_SECRET,
+				{ expiresIn: -10 },
+			);
+
+			// Invalid / expired / mismatched tokens keep exact { success: false, error } shape
+			expect(
+				await authService.refreshToken({ refreshToken: "garbage" }),
+			).toMatchObject({ success: false, error: expect.any(String) });
+
+			expect(
+				await authService.refreshToken({ refreshToken: expiredRefresh }),
+			).toMatchObject({ success: false, error: expect.stringMatching(/expired/i) });
+
+			authRepository.getRefreshToken.mockResolvedValueOnce("different-stored-token");
+			expect(
+				await authService.refreshToken({ refreshToken: validRefresh }),
+			).toEqual({ success: false, error: "Token de actualización inválido" });
+
+			// DB disconnected / timeout during getRefreshToken -> 503 ServiceUnavailableException
+			authRepository.getRefreshToken.mockRejectedValueOnce(
+				new Error("Client must be connected before running operations"),
+			);
+			await expect(
+				authService.refreshToken({ refreshToken: validRefresh }),
+			).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+			// DB error during saveRefreshToken -> 503 ServiceUnavailableException
+			authRepository.getRefreshToken.mockResolvedValueOnce(validRefresh);
+			authRepository.saveRefreshToken.mockRejectedValueOnce(
+				new Error("connection timed out"),
+			);
+			await expect(
+				authService.refreshToken({ refreshToken: validRefresh }),
+			).rejects.toBeInstanceOf(ServiceUnavailableException);
+		});
+
+		it("googleLogin continues returning issued tokens, includes the new name in the JWT when userInfo lacks a name (including Mongoose subdocument), and only passes updated userInfo fields", async () => {
+			const mongooseLikeUserInfo = {
+				toObject: () => ({ CI: "12345678", phone: "099" }),
+			};
 			authRepository.login.mockResolvedValue({
 				_doc: buildRawClient({
-					userInfo: { CI: "12345678", password: "legacy-password" },
+					userInfo: mongooseLikeUserInfo,
 				}),
 			});
 			vi.spyOn(authService, "verifyGoogleToken").mockResolvedValue(
@@ -435,6 +522,13 @@ describe("Item 1: Client schema and response sanitization", () => {
 
 			expect(result.accessToken).toBeTypeOf("string");
 			expect(result.refreshToken).toBeTypeOf("string");
+			const decoded = jwt.verify(
+				result.accessToken,
+				ACCESS_SECRET,
+			) as Record<string, any>;
+			expect(decoded.userInfo?.name).toBe("Ana Perez");
+			expect(decoded.userInfo?.avatarUrl).toBe("https://example.com/a.png");
+			expect(decoded.userInfo?.phone).toBe("099");
 			expect(authRepository.updateUserInfo).toHaveBeenCalledWith(
 				"507f1f77bcf86cd799439011",
 				{

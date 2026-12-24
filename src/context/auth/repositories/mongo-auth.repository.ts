@@ -5,7 +5,10 @@ import { InternalRegisterAuthDto } from "@/src/context/auth/dto/internal-registe
 import { RegisterAuthDto } from "@/src/context/auth/dto/register-auth.dto";
 import { AuthRepository } from "@/src/context/auth/repositories/auth.repository";
 import { Client } from "@/src/context/clients/schemas/client.schema";
-import { buildUserInfoDotSet } from "@/src/context/clients/utils/sanitize-client.util";
+import {
+	applySafeClientUpdate,
+	buildUserInfoDotSet,
+} from "@/src/context/clients/utils/sanitize-client.util";
 
 export class MongoAuthRepository implements AuthRepository {
 	constructor(
@@ -71,11 +74,11 @@ export class MongoAuthRepository implements AuthRepository {
 	async updateUserInfo(userId: string, userInfo: any): Promise<Client> {
 		try {
 			const dotFields = buildUserInfoDotSet(userInfo || {});
-			const updatedClient = await this.clientModel.findByIdAndUpdate(
+			const updatedClient = await applySafeClientUpdate(
+				this.clientModel,
 				userId,
 				{ $set: dotFields },
-				{ new: true }
-			).exec();
+			);
 
 			if (!updatedClient) {
 				throw new Error(`User with ID ${userId} not found`);

@@ -3,7 +3,10 @@ import { Model } from "mongoose";
 
 import { ClientsRepository } from "@/src/context/clients/repositories/clients.repository";
 import { Client } from "@/src/context/clients/schemas/client.schema";
-import { buildSafeClientUpdate } from "@/src/context/clients/utils/sanitize-client.util";
+import {
+  applySafeClientUpdate,
+  buildSafeClientUpdate,
+} from "@/src/context/clients/utils/sanitize-client.util";
 
 import { Plan } from "../../plans/schemas/plan.schema";
 import { Routine } from "../../routines/schemas/routine.schema";
@@ -64,9 +67,7 @@ export class MongoClientsRepository implements ClientsRepository {
     const safeUpdate = buildSafeClientUpdate(
       client as unknown as Record<string, unknown>,
     );
-    return await this.clientModel
-      .findByIdAndUpdate(id, safeUpdate, { new: true })
-      .exec();
+    return await applySafeClientUpdate(this.clientModel, id, safeUpdate);
   }
 
   async countClients(filters: any = {}): Promise<number> {
