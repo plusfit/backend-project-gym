@@ -13,7 +13,7 @@ import { Role } from "@/src/context/shared/constants/roles.constant";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
-@Roles(Role.Admin)
+@Roles(Role.Admin, Role.Trainer)
 @UseGuards(RolesGuard)
 @Controller("products")
 export class ProductsController {

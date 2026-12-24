@@ -4,7 +4,7 @@ import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiTags } from '@nestjs
 import { Role } from '@/src/context/shared/constants/roles.constant';
 import { CurrentUser } from '@/src/context/shared/guards/roles/current-user.decorator';
 import {
-	assertSelfOrAdmin,
+	assertSelfOrStaff,
 	AuthenticatedUser,
 } from '@/src/context/shared/guards/roles/ownership.utils';
 import { Roles } from '@/src/context/shared/guards/roles/roles.decorator';
@@ -27,7 +27,7 @@ export class AvailableDaysController {
 	) {}
 
 	@Post(':clientId/add')
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ 
 		summary: 'Add days to existing available days',
 		description: 'Adds days to the current available days count for a client.'
@@ -42,7 +42,7 @@ export class AvailableDaysController {
 	}
 
 	@Get(':clientId')
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({ 
 		summary: 'Get available days for a specific client',
 		description: 'Returns the current number of available days for a client.'
@@ -52,12 +52,12 @@ export class AvailableDaysController {
 		@Param('clientId') clientId: string,
 		@CurrentUser() user: AuthenticatedUser,
 	) {
-		assertSelfOrAdmin(user, clientId);
+		assertSelfOrStaff(user, clientId);
 		return this.clientsService.getClientAvailableDays(clientId);
 	}
 
 	@Patch(':clientId/update')
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ 
 		summary: 'Update/correct available days for a client',
 		description: 'Sets the exact number of available days for a client. Useful for correcting mistakes when the wrong amount was previously set.'
@@ -73,7 +73,7 @@ export class AvailableDaysController {
 
 	
 	@Post('manual-decrement')
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ 
 		summary: 'Manually trigger daily decrement',
 		description: 'Manually decrements available days for all clients. Useful for testing or manual operations.'
@@ -83,7 +83,7 @@ export class AvailableDaysController {
 	}
 
 	@Post('manual-points-reset')
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ 
 		summary: 'Manually trigger yearly points reset',
 		description: 'Manually resets available points to 0 for all clients. Useful for testing or manual operations.'
@@ -93,7 +93,7 @@ export class AvailableDaysController {
 	}
 
 	@Post(':clientId/manual-points-reset')
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ 
 		summary: 'Manually reset points for specific client',
 		description: 'Manually resets available points to 0 for a specific client.'
@@ -104,7 +104,7 @@ export class AvailableDaysController {
 	}
 
 	@Get('points/stats')
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ 
 		summary: 'Get points statistics',
 		description: 'Returns statistics about clients available points.'
@@ -114,7 +114,7 @@ export class AvailableDaysController {
 	}
 
 	@Post(':clientId/manual-decrement')
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ 
 		summary: 'Manually decrement days for specific client',
 		description: 'Manually decrements available days for a specific client.'

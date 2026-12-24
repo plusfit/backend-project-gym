@@ -25,14 +25,14 @@ export class ExercisesController {
   constructor(private readonly exercisesService: ExercisesService) {}
 
   @Post()
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   create(@Body() createExerciseDto: CreateExerciseDto) {
     return this.exercisesService.create(createExerciseDto);
   }
 
   @Get()
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   findAll(@Query() getExercisesDto: GetExerciseDto) {
     return this.exercisesService.getExercises(
@@ -45,14 +45,14 @@ export class ExercisesController {
   }
 
   @Get(":id")
-  @Roles(Role.Admin, Role.User)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
   findOne(@Param("id") id: string) {
     return this.exercisesService.findOne(id);
   }
 
   @Patch(":id")
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   update(
     @Param("id") id: string,

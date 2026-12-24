@@ -18,7 +18,7 @@ import { GetPlansDto } from "@/src/context/plans/dto/get-plans.dto";
 import { Role } from "@/src/context/shared/constants/roles.constant";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import {
-	assertSelfOrAdmin,
+	assertSelfOrStaff,
 	AuthenticatedUser,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -47,7 +47,7 @@ export class PlansController {
 		type: CreatePlanDto,
 	})
 	@Post("create")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	create(@Body() createPlanDto: CreatePlanDto) {
 		this.logger.log("Creating a new Plan");
@@ -61,7 +61,7 @@ export class PlansController {
 	@ApiResponse({ status: 400, description: "Invalid input parameters." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Get()
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	async getPlans(@Query() getPlansDto: GetPlansDto) {
 		this.logger.log(
@@ -78,7 +78,7 @@ export class PlansController {
 	}
 
 	@Get("assignableClients")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	findAssignableClientsBasedOnPlan(
 		@Query() getClientsAssignalDto: GetClientsAssignalDto,
@@ -97,7 +97,7 @@ export class PlansController {
 	@ApiResponse({ status: 404, description: "Plan not found." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Get(":id")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@UseGuards(RolesGuard)
 	async findOne(@Param("id") id: string) {
 		this.logger.log(`Finding plan with ID: ${id}`);
@@ -113,13 +113,13 @@ export class PlansController {
 	@ApiResponse({ status: 200, description: "Plans found for the user." })
 	@ApiResponse({ status: 404, description: "No plans found for the user." })
 	@Get("user/:userId")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@UseGuards(RolesGuard)
 	findByUserId(
 		@Param("userId") userId: string,
 		@CurrentUser() user: AuthenticatedUser,
 	) {
-		assertSelfOrAdmin(user, userId);
+		assertSelfOrStaff(user, userId);
 		return this.plansService.findByUserId(userId);
 	}
 
@@ -127,7 +127,7 @@ export class PlansController {
 	@ApiResponse({ status: 404, description: "Plan not found." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Patch(":id")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	async update(@Param("id") id: string, @Body() updatePlanDto: UpdatePlanDto) {
 		this.logger.log(`Updating plan with ID: ${id}`);
@@ -147,7 +147,7 @@ export class PlansController {
 	@ApiResponse({ status: 404, description: "Plan not found." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Delete(":id")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	remove(@Param("id") id: string) {
 		return this.plansService.remove(id);
@@ -157,7 +157,7 @@ export class PlansController {
 	@ApiResponse({ status: 404, description: "Plan not found." })
 	@ApiResponse({ status: 500, description: "Internal server error." })
 	@Get("clients/:planId")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	async findClientsByPlanId(@Param("planId") planId: string) {
 		return await this.plansService.getClientsByPlanId(planId);
@@ -166,7 +166,7 @@ export class PlansController {
 	//Asign plan to user
 	//When the plan is assigned to a user the plan default routine is assigned to.
 	@Post("assign/:planId/:userId")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	async assignPlanToUser(
 		@Param("planId") planId: string,

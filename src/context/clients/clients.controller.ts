@@ -17,10 +17,12 @@ import { ClientsService } from "@/src/context/clients/clients.service";
 import { GetClientsDto } from "@/src/context/clients/dto/get-clients.dto";
 import { UpdateClientDto } from "@/src/context/clients/dto/update-client.dto";
 import { Role } from "@/src/context/shared/constants/roles.constant";
+import { EClientRole } from "@/src/context/shared/enums/clients-role.enum";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import {
-  assertSelfOrAdmin,
+  assertSelfOrStaff,
   AuthenticatedUser,
+  isStaffRole,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
@@ -37,9 +39,24 @@ import { ClientFilters } from "./interfaces/clients.interface";
 export class ClientsController {
   constructor(private readonly clientsService: ClientsService) { }
 
+  private async assertTargetNotAdminForNonAdmin(
+    user: AuthenticatedUser | undefined,
+    targetId: string,
+    message = "No tienes permiso para acceder o modificar cuentas de administrador",
+  ): Promise<void> {
+    if (user?.role === Role.Admin) {
+      return;
+    }
+
+    const targetClient = await this.clientsService.findOne(targetId);
+    if (targetClient?.role === Role.Admin) {
+      throw new ForbiddenException(message);
+    }
+  }
+
   @Get("export/csv")
   @ApiOperation({ summary: "Export clients to CSV" })
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   async exportCsv(@Query() exportClientsDto: ExportClientsDto, @Res() res: any) {
     const filters: ClientFilters = {
@@ -58,14 +75,14 @@ export class ClientsController {
   }
 
   @Post("list")
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   getListClients(@Body() clientsIdsDto: ClientsIdsDto) {
     return this.clientsService.getListClients(clientsIdsDto.clientsIds);
   }
 
   @Get("count/active")
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: "Get total count of active (non-disabled) clients" })
   @ApiResponse({ status: 200, description: "Returns the number of active clients" })
@@ -74,7 +91,7 @@ export class ClientsController {
   }
 
   @Get()
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   findAll(@Query() getClientsDto: GetClientsDto) {
     const filters: ClientFilters = {
@@ -101,19 +118,27 @@ export class ClientsController {
   }
 
   @Get(":id")
-  @Roles(Role.Admin, Role.User)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
   findOne(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) {
-    assertSelfOrAdmin(user, id);
+    assertSelfOrStaff(user, id);
     return this.clientsService.findOne(id);
   }
 
   @Get(":id/password")
   @ApiOperation({ summary: "Get client password information for admin" })
   @ApiResponse({ status: 200, description: "Returns the actual password for admin access" })
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
-  async getClientPassword(@Param("id") id: string) {
+  async getClientPassword(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.assertTargetNotAdminForNonAdmin(
+      user,
+      id,
+      "No tienes permiso para ver la contraseña de una cuenta de administrador",
+    );
     const plainPassword = await this.clientsService.getClientPlainPassword(id);
     return {
       hasPassword: !!plainPassword,
@@ -125,14 +150,15 @@ export class ClientsController {
   @Post(":id/validate-password")
   @ApiOperation({ summary: "Validate client password" })
   @ApiResponse({ status: 200, description: "Returns validation result" })
-  @Roles(Role.Admin, Role.User)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
   async validatePassword(
     @Param("id") id: string,
     @Body() validatePasswordDto: ValidatePasswordDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    assertSelfOrAdmin(user, id);
+    assertSelfOrStaff(user, id);
+    await this.assertTargetNotAdminForNonAdmin(user, id);
     const isValid = await this.clientsService.validateClientPassword(id, validatePasswordDto.password);
     return { isValid };
   }
@@ -142,36 +168,49 @@ export class ClientsController {
   @ApiResponse({ status: 200, description: "Avatar updated successfully" })
   @ApiResponse({ status: 403, description: "Forbidden - User can only update their own avatar" })
   @ApiResponse({ status: 404, description: "Client not found" })
-  @Roles(Role.User, Role.Admin)
+  @Roles(Role.User, Role.Trainer, Role.Admin)
   @UseGuards(RolesGuard)
   async updateAvatar(
     @Param("id") id: string,
     @Body() updateAvatarDto: UpdateAvatarDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    assertSelfOrAdmin(user, id, "Solo puedes actualizar tu propia imagen de perfil");
+    assertSelfOrStaff(user, id, "Solo puedes actualizar tu propia imagen de perfil");
+    await this.assertTargetNotAdminForNonAdmin(user, id);
 
     return this.clientsService.updateAvatar(id, updateAvatarDto.avatarUrl);
   }
 
   @Post("create")
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
-  create(@Body() createClientDto: CreateClientDto) {
+  create(
+    @Body() createClientDto: CreateClientDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (
+      user?.role !== Role.Admin &&
+      createClientDto.role !== undefined &&
+      createClientDto.role !== EClientRole.CLIENT
+    ) {
+      throw new ForbiddenException(
+        "Solo un administrador puede crear cuentas con rol de administrador o entrenador",
+      );
+    }
     return this.clientsService.create(createClientDto);
   }
 
   @Patch(":id")
-  @Roles(Role.Admin, Role.User)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
-  update(
+  async update(
     @Param("id") id: string,
     @Body() updateClientDto: UpdateClientDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    assertSelfOrAdmin(user, id, "Solo puedes actualizar tu propio perfil");
+    assertSelfOrStaff(user, id, "Solo puedes actualizar tu propio perfil");
 
-    if (user?.role !== Role.Admin) {
+    if (!isStaffRole(user?.role)) {
       const restrictedFields: Array<keyof UpdateClientDto> = [
         "role",
         "planId",
@@ -187,25 +226,56 @@ export class ClientsController {
           "No tienes permiso para modificar campos administrativos",
         );
       }
+    } else if (user?.role !== Role.Admin) {
+      const targetClient = await this.clientsService.findOne(id);
+      if (targetClient?.role === Role.Admin) {
+        throw new ForbiddenException(
+          "No tienes permiso para modificar cuentas de administrador",
+        );
+      }
+
+      if (
+        updateClientDto.role !== undefined &&
+        (updateClientDto.role !== EClientRole.CLIENT ||
+          (targetClient && updateClientDto.role !== targetClient.role))
+      ) {
+        throw new ForbiddenException(
+          "Solo un administrador puede asignar o cambiar roles",
+        );
+      }
     }
 
     return this.clientsService.update(id, updateClientDto);
   }
 
   @Patch(":id/disabled")
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   async toggleDisabled(
     @Param("id") id: string,
     @Body("disabled") disabled: boolean,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.assertTargetNotAdminForNonAdmin(
+      user,
+      id,
+      "No tienes permiso para modificar el estado de una cuenta de administrador",
+    );
     return this.clientsService.toggleDisabled(id, disabled);
   }
 
   @Delete(":id")
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
-  remove(@Param("id") id: string) {
+  async remove(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await this.assertTargetNotAdminForNonAdmin(
+      user,
+      id,
+      "No tienes permiso para eliminar cuentas de administrador",
+    );
     return this.clientsService.remove(id);
   }
 }

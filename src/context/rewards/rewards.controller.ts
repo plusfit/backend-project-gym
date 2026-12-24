@@ -15,8 +15,9 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Role } from '@/src/context/shared/constants/roles.constant';
 import { CurrentUser } from '@/src/context/shared/guards/roles/current-user.decorator';
 import {
-  assertSelfOrAdmin,
+  assertSelfOrStaff,
   AuthenticatedUser,
+  isStaffRole,
 } from '@/src/context/shared/guards/roles/ownership.utils';
 import { Roles } from '@/src/context/shared/guards/roles/roles.decorator';
 import { RolesGuard } from '@/src/context/shared/guards/roles/roles.guard';
@@ -40,7 +41,7 @@ export class RewardsController {
   // ========== RUTAS ADMINISTRATIVAS ==========
 
   @Post()
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Crear un nuevo premio' })
   @ApiResponse({ status: 201, description: 'Premio creado exitosamente' })
@@ -56,7 +57,7 @@ export class RewardsController {
   }
 
   @Get()
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener todos los premios con filtros y paginación' })
   @ApiResponse({ status: 200, description: 'Lista paginada de premios' })
@@ -70,7 +71,7 @@ export class RewardsController {
   }
 
   @Get('catalog')
-  @Roles(Role.Admin, Role.User)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener catálogo público de premios habilitados' })
   @ApiResponse({ status: 200, description: 'Lista de premios disponibles para canje' })
@@ -83,7 +84,7 @@ export class RewardsController {
   }
 
   @Get(':id')
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener un premio específico por ID' })
   @ApiResponse({ status: 200, description: 'Premio encontrado' })
@@ -97,7 +98,7 @@ export class RewardsController {
   }
 
   @Patch(':id')
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Actualizar un premio' })
   @ApiResponse({ status: 200, description: 'Premio actualizado exitosamente' })
@@ -113,7 +114,7 @@ export class RewardsController {
   }
 
   @Patch(':id/toggle-disabled')
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Habilitar/deshabilitar un premio' })
   @ApiResponse({ status: 200, description: 'Estado del premio actualizado' })
@@ -128,7 +129,7 @@ export class RewardsController {
   }
 
   @Delete(':id')
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Eliminar un premio' })
   @ApiResponse({ status: 200, description: 'Premio eliminado exitosamente' })
@@ -145,7 +146,7 @@ export class RewardsController {
   // ========== RUTAS DE CANJES ==========
 
   @Post('exchange')
-  @Roles(Role.Admin, Role.User)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Realizar canje de premio' })
   @ApiResponse({ status: 201, description: 'Canje realizado exitosamente' })
@@ -154,12 +155,12 @@ export class RewardsController {
     @Body() createExchangeDto: CreateExchangeDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    assertSelfOrAdmin(
+    assertSelfOrStaff(
       user,
       createExchangeDto.clientId,
       'Solo puedes realizar canjes para tu propia cuenta',
     );
-    if (user?.role !== Role.Admin && createExchangeDto.adminId) {
+    if (!isStaffRole(user?.role) && createExchangeDto.adminId) {
       throw new ForbiddenException('No tienes permiso para especificar adminId');
     }
     const result = await this.rewardsService.performExchange(createExchangeDto);
@@ -175,7 +176,7 @@ export class RewardsController {
   }
 
   @Get('exchanges/history')
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener historial de canjes con filtros y paginación' })
   @ApiResponse({ status: 200, description: 'Lista paginada de canjes' })
@@ -189,7 +190,7 @@ export class RewardsController {
   }
 
   @Get('exchanges/:id')
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener un canje específico por ID' })
   @ApiResponse({ status: 200, description: 'Canje encontrado' })
@@ -203,7 +204,7 @@ export class RewardsController {
   }
 
   @Patch('exchanges/:exchangeId/status')
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Actualizar estado de un canje' })
   @ApiResponse({ status: 200, description: 'Estado del canje actualizado exitosamente' })
@@ -223,7 +224,7 @@ export class RewardsController {
   }
 
   @Get('exchanges/client/:clienteId')
-  @Roles(Role.Admin, Role.User)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener canjes de un cliente específico' })
   @ApiResponse({ status: 200, description: 'Lista de canjes del cliente' })
@@ -231,7 +232,7 @@ export class RewardsController {
     @Param('clienteId') clienteId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    assertSelfOrAdmin(user, clienteId);
+    assertSelfOrStaff(user, clienteId);
     const exchanges = await this.rewardsService.findExchangesByClientId(clienteId);
     return {
       success: true,

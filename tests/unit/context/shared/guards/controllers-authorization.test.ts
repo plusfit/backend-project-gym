@@ -1,9 +1,11 @@
-import { ForbiddenException, Type } from "@nestjs/common";
+import { ExecutionContext, ForbiddenException, Type } from "@nestjs/common";
 import { GUARDS_METADATA } from "@nestjs/common/constants";
 import { Reflector } from "@nestjs/core";
+import jwt from "jsonwebtoken";
 import { describe, expect, it, vi } from "vitest";
 
 import { Role } from "../../../../../src/context/shared/constants/roles.constant";
+import { EClientRole } from "../../../../../src/context/shared/enums/clients-role.enum";
 import { ROLES_KEY } from "../../../../../src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "../../../../../src/context/shared/guards/roles/roles.guard";
 
@@ -72,6 +74,7 @@ import { RoutinesController } from "../../../../../src/context/routines/routines
 import { SchedulesController } from "../../../../../src/context/schedules/schedules.controller";
 
 const reflector = new Reflector();
+const TEST_SECRET = "test-controller-auth-secret";
 
 type ControllerClass = Type<unknown>;
 
@@ -91,11 +94,56 @@ function hasRolesGuard(controller: ControllerClass, methodName: string): boolean
 	return [...classGuards, ...methodGuards].includes(RolesGuard);
 }
 
+function runGuardForRoute(
+	controller: ControllerClass,
+	methodName: string,
+	role: string,
+): boolean {
+	const guard = new RolesGuard(reflector, {
+		get: vi.fn().mockReturnValue(TEST_SECRET),
+	} as never);
+	const token = jwt.sign({ _id: "actor-1", role }, TEST_SECRET, { expiresIn: "1h" });
+	const ctx = {
+		getHandler: () => controller.prototype[methodName],
+		getClass: () => controller,
+		switchToHttp: () => ({
+			getRequest: () => ({ headers: { authorization: `Bearer ${token}` } }),
+		}),
+	} as unknown as ExecutionContext;
+	return guard.canActivate(ctx);
+}
+
 describe("Controller role metadata matrix", () => {
+	// Strictly Admin-only: Payments, Config, Organizations, Invitation-code config, Schedule config
 	const adminOnlyRoutes: Array<[ControllerClass, string]> = [
-		// Auth
+		// Auth (configuration / invitation-code management)
 		[AuthController, "generateInvitationCode"],
 		[AuthController, "getCurrentInvitationCode"],
+		// Config
+		[ConfigController, "create"],
+		[ConfigController, "getConfigs"],
+		[ConfigController, "update"],
+		// Organizations
+		[OrganizationsController, "create"],
+		[OrganizationsController, "findAll"],
+		[OrganizationsController, "findOne"],
+		[OrganizationsController, "update"],
+		[OrganizationsController, "remove"],
+		// Payments
+		[PaymentsController, "create"],
+		[PaymentsController, "findAll"],
+		[PaymentsController, "getSummaryByDateRange"],
+		[PaymentsController, "searchByClientName"],
+		[PaymentsController, "findById"],
+		[PaymentsController, "updateAmount"],
+		[PaymentsController, "delete"],
+		// Schedules (system configuration)
+		[SchedulesController, "populateSchedulesByConfig"],
+		[SchedulesController, "updateScheduleConfig"],
+	];
+
+	// Staff (Admin + Trainer): all other operational/admin routes
+	const staffOnlyRoutes: Array<[ControllerClass, string]> = [
 		// Categories
 		[CategoriesController, "findAll"],
 		[CategoriesController, "findOne"],
@@ -117,10 +165,6 @@ describe("Controller role metadata matrix", () => {
 		[ClientsController, "create"],
 		[ClientsController, "toggleDisabled"],
 		[ClientsController, "remove"],
-		// Config
-		[ConfigController, "create"],
-		[ConfigController, "getConfigs"],
-		[ConfigController, "update"],
 		// Exercises
 		[ExercisesController, "create"],
 		[ExercisesController, "findAll"],
@@ -143,27 +187,13 @@ describe("Controller role metadata matrix", () => {
 		[NotificationsController, "remove"],
 		[NotificationsController, "checkInactivity"],
 		[NotificationsController, "deleteOldNotifications"],
-		// WhatsApp
+		// WhatsApp (Notifications bulk-send workflow)
 		[WhatsAppController, "getStatus"],
 		[WhatsAppController, "logout"],
 		[WhatsAppController, "qrStream"],
 		// Onboarding
 		[OnboardingController, "findAll"],
 		[OnboardingController, "remove"],
-		// Organizations
-		[OrganizationsController, "create"],
-		[OrganizationsController, "findAll"],
-		[OrganizationsController, "findOne"],
-		[OrganizationsController, "update"],
-		[OrganizationsController, "remove"],
-		// Payments
-		[PaymentsController, "create"],
-		[PaymentsController, "findAll"],
-		[PaymentsController, "getSummaryByDateRange"],
-		[PaymentsController, "searchByClientName"],
-		[PaymentsController, "findById"],
-		[PaymentsController, "updateAmount"],
-		[PaymentsController, "delete"],
 		// Plans
 		[PlansController, "create"],
 		[PlansController, "getPlans"],
@@ -196,20 +226,18 @@ describe("Controller role metadata matrix", () => {
 		[RoutinesController, "updateSubRoutine"],
 		[RoutinesController, "deleteExercise"],
 		[RoutinesController, "getRoutinesBySubRoutine"],
-		// Schedules
+		// Schedules (operational)
 		[SchedulesController, "create"],
 		[SchedulesController, "findEnabledSchedules"],
 		[SchedulesController, "update"],
 		[SchedulesController, "remove"],
 		[SchedulesController, "removeAllClientSchedules"],
-		[SchedulesController, "populateSchedulesByConfig"],
-		[SchedulesController, "updateScheduleConfig"],
 		[SchedulesController, "toggleDayDisabled"],
 		[SchedulesController, "getDisabledDays"],
 		[SchedulesController, "toggleScheduleDisabled"],
 	];
 
-	const clientAndAdminRoutes: Array<[ControllerClass, string]> = [
+	const clientAndStaffRoutes: Array<[ControllerClass, string]> = [
 		[AvailableDaysController, "getClientAvailableDays"],
 		[ClientsController, "findOne"],
 		[ClientsController, "validatePassword"],
@@ -251,20 +279,40 @@ describe("Controller role metadata matrix", () => {
 	];
 
 	it.each(adminOnlyRoutes)(
-		"protects %s.%s with RolesGuard and Role.Admin only",
+		"protects %s.%s with RolesGuard and Role.Admin ONLY (rejects Trainer and User)",
 		(controller, method) => {
 			expect(hasRolesGuard(controller, method)).toBe(true);
 			expect(getEffectiveRoles(controller, method)).toEqual([Role.Admin]);
+			expect(runGuardForRoute(controller, method, Role.Admin)).toBe(true);
+			expect(() => runGuardForRoute(controller, method, Role.Trainer)).toThrow(
+				ForbiddenException,
+			);
+			expect(() => runGuardForRoute(controller, method, Role.User)).toThrow(
+				ForbiddenException,
+			);
 		},
 	);
 
-	it.each(clientAndAdminRoutes)(
-		"allows Admin and User on %s.%s with RolesGuard",
+	it.each(staffOnlyRoutes)(
+		"protects %s.%s with RolesGuard for Admin and Trainer (rejects User)",
 		(controller, method) => {
 			expect(hasRolesGuard(controller, method)).toBe(true);
 			const roles = getEffectiveRoles(controller, method);
-			expect(roles).toBeDefined();
-			expect([...(roles ?? [])].sort()).toEqual([Role.Admin, Role.User]);
+			expect([...(roles ?? [])].sort()).toEqual([Role.Admin, Role.Trainer]);
+			expect(runGuardForRoute(controller, method, Role.Admin)).toBe(true);
+			expect(runGuardForRoute(controller, method, Role.Trainer)).toBe(true);
+			expect(() => runGuardForRoute(controller, method, Role.User)).toThrow(
+				ForbiddenException,
+			);
+		},
+	);
+
+	it.each(clientAndStaffRoutes)(
+		"allows Admin, Trainer, and User on %s.%s with RolesGuard",
+		(controller, method) => {
+			expect(hasRolesGuard(controller, method)).toBe(true);
+			const roles = getEffectiveRoles(controller, method);
+			expect([...(roles ?? [])].sort()).toEqual([Role.Admin, Role.Trainer, Role.User]);
 		},
 	);
 
@@ -277,13 +325,14 @@ describe("Controller role metadata matrix", () => {
 	);
 });
 
-describe("Controller ownership enforcement", () => {
+describe("Controller ownership and Trainer privilege escalation protections", () => {
 	const userA = { _id: "user-a", role: Role.User };
+	const trainer = { _id: "trainer-1", role: Role.Trainer };
 	const admin = { _id: "admin-1", role: Role.Admin };
 
-	it("ClientsController enforces ownership and blocks privileged fields for User", () => {
+	it("ClientsController enforces User ownership and blocks User privileged fields", async () => {
 		const clientsService = {
-			findOne: vi.fn().mockResolvedValue({ _id: "user-a" }),
+			findOne: vi.fn().mockResolvedValue({ _id: "user-a", role: Role.User }),
 			update: vi.fn().mockResolvedValue({ _id: "user-a" }),
 			updateAvatar: vi.fn().mockResolvedValue({ _id: "user-a" }),
 			validateClientPassword: vi.fn().mockResolvedValue(true),
@@ -292,26 +341,127 @@ describe("Controller ownership enforcement", () => {
 
 		expect(() => controller.findOne("user-b", userA)).toThrow(ForbiddenException);
 		expect(() => controller.findOne("user-a", userA)).not.toThrow();
+		expect(() => controller.findOne("user-b", trainer)).not.toThrow();
 		expect(() => controller.findOne("user-b", admin)).not.toThrow();
 
-		expect(() =>
+		await expect(
 			controller.update("user-b", { isOnboardingCompleted: true }, userA),
-		).toThrow(ForbiddenException);
-		expect(() =>
-			controller.update("user-a", { role: "Admin" as never }, userA),
-		).toThrow(ForbiddenException);
-		expect(() =>
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("user-a", { role: EClientRole.ADMIN }, userA),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
 			controller.update("user-a", { availablePoints: 999 }, userA),
-		).toThrow(ForbiddenException);
-		expect(() =>
+		).rejects.toThrow(ForbiddenException);
+		await expect(
 			controller.update("user-a", { isOnboardingCompleted: true }, userA),
-		).not.toThrow();
-		expect(() =>
-			controller.update("user-b", { role: "Admin" as never }, admin),
-		).not.toThrow();
+		).resolves.toEqual({ _id: "user-a" });
 	});
 
-	it("AvailableDaysController enforces ownership on GET :clientId", async () => {
+	it("ClientsController prevents Trainer from creating Admin/Trainer or mutating/inspecting Admin accounts", async () => {
+		const clientsById: Record<string, { _id: string; role: string }> = {
+			"user-a": { _id: "user-a", role: Role.User },
+			"trainer-2": { _id: "trainer-2", role: Role.Trainer },
+			"admin-target": { _id: "admin-target", role: Role.Admin },
+		};
+		const clientsService = {
+			findOne: vi.fn().mockImplementation(async (id: string) => clientsById[id] ?? null),
+			create: vi.fn().mockResolvedValue({ _id: "new-user", role: Role.User }),
+			update: vi.fn().mockResolvedValue({ _id: "user-a" }),
+			getClientPlainPassword: vi.fn().mockResolvedValue("secret123"),
+			validateClientPassword: vi.fn().mockResolvedValue(true),
+			updateAvatar: vi.fn().mockResolvedValue({ _id: "user-a" }),
+			toggleDisabled: vi.fn().mockResolvedValue({ _id: "user-a", disabled: true }),
+			remove: vi.fn().mockResolvedValue({ deleted: true }),
+		};
+		const controller = new ClientsController(clientsService as never);
+
+		// POST /clients/create: Trainer cannot create Admin or Trainer, but can create User
+		expect(() =>
+			controller.create({ email: "a@b.com", role: EClientRole.ADMIN }, trainer),
+		).toThrow(ForbiddenException);
+		expect(() =>
+			controller.create({ email: "t@b.com", role: EClientRole.TRAINER }, trainer),
+		).toThrow(ForbiddenException);
+		expect(() =>
+			controller.create({ email: "u@b.com", role: EClientRole.CLIENT }, trainer),
+		).not.toThrow();
+		expect(() =>
+			controller.create({ email: "u2@b.com" }, trainer),
+		).not.toThrow();
+		expect(() =>
+			controller.create({ email: "a@b.com", role: EClientRole.ADMIN }, admin),
+		).not.toThrow();
+
+		// PATCH /clients/:id: Trainer cannot promote anyone to Admin/Trainer or mutate an Admin account
+		await expect(
+			controller.update("user-a", { role: EClientRole.ADMIN }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("user-a", { role: EClientRole.TRAINER }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("trainer-2", { role: EClientRole.CLIENT }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("admin-target", { userInfo: { name: "Hacked" } }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		// Trainer CAN update a User client normally (with omitted or unchanged User role)
+		await expect(
+			controller.update("user-a", { userInfo: { name: "Juan" } }, trainer),
+		).resolves.toEqual({ _id: "user-a" });
+		await expect(
+			controller.update("user-a", { role: EClientRole.CLIENT }, trainer),
+		).resolves.toEqual({ _id: "user-a" });
+		// Admin CAN modify Admin accounts and assign roles
+		await expect(
+			controller.update("user-a", { role: EClientRole.ADMIN }, admin),
+		).resolves.toEqual({ _id: "user-a" });
+		await expect(
+			controller.update("admin-target", { userInfo: { name: "Admin" } }, admin),
+		).resolves.toEqual({ _id: "user-a" });
+
+		// GET :id/password, PATCH :id/disabled, DELETE :id, PATCH :id/avatar, POST :id/validate-password
+		await expect(
+			controller.getClientPassword("admin-target", trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.getClientPassword("user-a", trainer),
+		).resolves.toMatchObject({ hasPassword: true });
+		await expect(
+			controller.getClientPassword("admin-target", admin),
+		).resolves.toMatchObject({ hasPassword: true });
+
+		await expect(
+			controller.toggleDisabled("admin-target", true, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.toggleDisabled("user-a", true, trainer),
+		).resolves.toMatchObject({ disabled: true });
+
+		await expect(
+			controller.remove("admin-target", trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.remove("user-a", trainer),
+		).resolves.toMatchObject({ deleted: true });
+
+		await expect(
+			controller.updateAvatar("admin-target", { avatarUrl: "https://x" }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.updateAvatar("user-a", { avatarUrl: "https://x" }, trainer),
+		).resolves.toEqual({ _id: "user-a" });
+
+		await expect(
+			controller.validatePassword("admin-target", { password: "x" }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.validatePassword("user-a", { password: "x" }, trainer),
+		).resolves.toEqual({ isValid: true });
+	});
+
+	it("AvailableDaysController enforces ownership for User and allows Trainer/Admin", async () => {
 		const clientsService = {
 			getClientAvailableDays: vi.fn().mockResolvedValue({ availableDays: 5 }),
 		};
@@ -328,11 +478,14 @@ describe("Controller ownership enforcement", () => {
 			controller.getClientAvailableDays("user-a", userA),
 		).resolves.toEqual({ availableDays: 5 });
 		await expect(
+			controller.getClientAvailableDays("user-b", trainer),
+		).resolves.toEqual({ availableDays: 5 });
+		await expect(
 			controller.getClientAvailableDays("user-b", admin),
 		).resolves.toEqual({ availableDays: 5 });
 	});
 
-	it("OnboardingController enforces ownership on create, findOne, update, steps, and assign-plan", () => {
+	it("OnboardingController enforces ownership for User and allows Trainer/Admin", () => {
 		const onboardingService = {
 			create: vi.fn(),
 			findByUserId: vi.fn(),
@@ -363,10 +516,11 @@ describe("Controller ownership enforcement", () => {
 		);
 
 		expect(() => controller.updateStep1("user-a", {} as never, userA)).not.toThrow();
+		expect(() => controller.updateStep1("user-b", {} as never, trainer)).not.toThrow();
 		expect(() => controller.updateStep1("user-b", {} as never, admin)).not.toThrow();
 	});
 
-	it("SchedulesController enforces ownership on assignClient, deleteClient, and getUserScheduleDays", () => {
+	it("SchedulesController enforces ownership for User and allows Trainer/Admin staff actions", () => {
 		const schedulesService = {
 			assignClientToSchedule: vi.fn(),
 			deleteClientFromSchedule: vi.fn(),
@@ -391,6 +545,13 @@ describe("Controller ownership enforcement", () => {
 			controller.assignClientToSchedule(
 				"sched-1",
 				{ clients: ["user-a", "user-b"] },
+				trainer,
+			),
+		).not.toThrow();
+		expect(() =>
+			controller.assignClientToSchedule(
+				"sched-1",
+				{ clients: ["user-a", "user-b"] },
 				admin,
 			),
 		).not.toThrow();
@@ -408,14 +569,23 @@ describe("Controller ownership enforcement", () => {
 		);
 
 		expect(() =>
+			controller.deleteClientFromSchedule("sched-1", "user-b", trainer),
+		).not.toThrow();
+		expect(schedulesService.deleteClientFromSchedule).toHaveBeenLastCalledWith(
+			"sched-1",
+			"user-b",
+			false,
+		);
+
+		expect(() =>
 			controller.getUserScheduleDays("user-b", userA),
 		).toThrow(ForbiddenException);
 		expect(() =>
-			controller.getUserScheduleDays("user-a", userA),
+			controller.getUserScheduleDays("user-b", trainer),
 		).not.toThrow();
 	});
 
-	it("RewardsController enforces ownership on exchange and client exchanges", async () => {
+	it("RewardsController enforces ownership for User and allows Trainer/Admin", async () => {
 		const rewardsService = {
 			performExchange: vi
 				.fn()
@@ -442,16 +612,22 @@ describe("Controller ownership enforcement", () => {
 				userA,
 			),
 		).resolves.toMatchObject({ success: true });
+		await expect(
+			controller.realizarExchange(
+				{ rewardId: "r-1", clientId: "user-b", adminId: "trainer-1" },
+				trainer,
+			),
+		).resolves.toMatchObject({ success: true });
 
 		await expect(
 			controller.getExchangesClient("user-b", userA),
 		).rejects.toThrow(ForbiddenException);
 		await expect(
-			controller.getExchangesClient("user-a", userA),
+			controller.getExchangesClient("user-b", trainer),
 		).resolves.toMatchObject({ success: true, data: [] });
 	});
 
-	it("PlansController enforces ownership on GET user/:userId", () => {
+	it("PlansController enforces ownership on GET user/:userId for User and allows Trainer/Admin", () => {
 		const plansService = { findByUserId: vi.fn() };
 		const controller = new PlansController(plansService as never, {} as never);
 
@@ -459,6 +635,7 @@ describe("Controller ownership enforcement", () => {
 			ForbiddenException,
 		);
 		expect(() => controller.findByUserId("user-a", userA)).not.toThrow();
+		expect(() => controller.findByUserId("user-b", trainer)).not.toThrow();
 		expect(() => controller.findByUserId("user-b", admin)).not.toThrow();
 	});
 });

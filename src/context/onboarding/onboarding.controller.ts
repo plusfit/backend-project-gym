@@ -23,7 +23,7 @@ import {
 import { Role } from "@/src/context/shared/constants/roles.constant";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import {
-	assertSelfOrAdmin,
+	assertSelfOrStaff,
 	AuthenticatedUser,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -46,7 +46,7 @@ export class OnboardingController {
 	constructor(private readonly onboardingService: OnboardingService) {}
 
 	@Post()
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({ summary: "Create a new onboarding record" })
 	@ApiCreatedResponse({
 		description: "The onboarding record has been successfully created.",
@@ -57,12 +57,12 @@ export class OnboardingController {
 		@Body() createOnboardingDto: CreateOnboardingDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
-		assertSelfOrAdmin(user, createOnboardingDto.userId);
+		assertSelfOrStaff(user, createOnboardingDto.userId);
 		return this.onboardingService.create(createOnboardingDto);
 	}
 
 	@Get()
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ summary: "Get all onboarding records" })
 	@ApiOkResponse({
 		description: "Returns all onboarding records",
@@ -73,7 +73,7 @@ export class OnboardingController {
 	}
 
 	@Get(":userId")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({ summary: "Get onboarding by user ID" })
 	@ApiParam({
 		name: "userId",
@@ -88,12 +88,12 @@ export class OnboardingController {
 		@Param("userId") userId: string,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding | null> {
-		assertSelfOrAdmin(user, userId);
+		assertSelfOrStaff(user, userId);
 		return this.onboardingService.findByUserId(userId);
 	}
 
 	@Patch(":userId")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({ summary: "Update an onboarding record" })
 	@ApiParam({
 		name: "userId",
@@ -109,12 +109,12 @@ export class OnboardingController {
 		@Body() updateOnboardingDto: UpdateOnboardingDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
-		assertSelfOrAdmin(user, userId);
+		assertSelfOrStaff(user, userId);
 		return this.onboardingService.update(userId, updateOnboardingDto);
 	}
 
 	@Patch(":userId/step/1")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({ summary: "Update step 1 - Personal Information" })
 	@ApiParam({
 		name: "userId",
@@ -134,12 +134,12 @@ export class OnboardingController {
 		@Body() personalInfo: PersonalInfoDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
-		assertSelfOrAdmin(user, userId);
+		assertSelfOrStaff(user, userId);
 		return this.onboardingService.updateStep(userId, 1, personalInfo);
 	}
 
 	@Patch(":userId/step/2")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({ summary: "Update step 2 - Health Information" })
 	@ApiParam({
 		name: "userId",
@@ -159,12 +159,12 @@ export class OnboardingController {
 		@Body() healthInfo: HealthInfoDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
-		assertSelfOrAdmin(user, userId);
+		assertSelfOrStaff(user, userId);
 		return this.onboardingService.updateStep(userId, 2, healthInfo);
 	}
 
 	@Patch(":userId/step/3")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({ summary: "Update step 3 - Training Preferences" })
 	@ApiParam({
 		name: "userId",
@@ -184,12 +184,12 @@ export class OnboardingController {
 		@Body() trainingPreferences: TrainingPreferencesDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
-		assertSelfOrAdmin(user, userId);
+		assertSelfOrStaff(user, userId);
 		return this.onboardingService.updateStep(userId, 3, trainingPreferences);
 	}
 
 	@Post(":userId/assign-plan")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({
 		summary: "Assign a plan automatically based on onboarding data",
 	})
@@ -220,12 +220,12 @@ export class OnboardingController {
 		@Param("userId") userId: string,
 		@CurrentUser() user: AuthenticatedUser,
 	) {
-		assertSelfOrAdmin(user, userId);
+		assertSelfOrStaff(user, userId);
 		return this.onboardingService.assignPlanBasedOnOnboarding(userId);
 	}
 
 	@Post("me/assign-plan")
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	@ApiOperation({
 		summary: "Assign a plan automatically for the current authenticated user",
 	})
@@ -260,7 +260,7 @@ export class OnboardingController {
 	}
 
 	@Delete(":userId")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@ApiOperation({ summary: "Delete an onboarding record" })
 	@ApiParam({
 		name: "userId",

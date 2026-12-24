@@ -9,7 +9,7 @@ import { CategoriesService } from "./categories.service";
 import { GetCategoriesDto } from "./dto/get-categories.dto";
 
 @ApiTags("categories")
-@Roles(Role.Admin)
+@Roles(Role.Admin, Role.Trainer)
 @UseGuards(RolesGuard)
 @Controller("categories")
 export class CategoriesController {

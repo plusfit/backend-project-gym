@@ -10,9 +10,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AuthMiddleware } from "../../../../../src/context/auth/middlewares/auth.middleware";
 import { Role } from "../../../../../src/context/shared/constants/roles.constant";
+import { EClientRole } from "../../../../../src/context/shared/enums/clients-role.enum";
 import {
 	assertSelfOrAdmin,
+	assertSelfOrStaff,
 	getAuthenticatedUserId,
+	isStaffRole,
 } from "../../../../../src/context/shared/guards/roles/ownership.utils";
 import {
 	Roles,
@@ -54,7 +57,7 @@ function createExecutionContext(
 class AdminClassController {
 	adminInherited() {}
 
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	sharedOverride() {}
 }
 
@@ -62,7 +65,10 @@ class MixedController {
 	@Roles(Role.Admin)
 	adminOnly() {}
 
-	@Roles(Role.Admin, Role.User)
+	@Roles(Role.Admin, Role.Trainer)
+	staffOnly() {}
+
+	@Roles(Role.Admin, Role.Trainer, Role.User)
 	clientAllowed() {}
 
 	unprotected() {}
@@ -96,27 +102,68 @@ describe("RolesGuard", () => {
 		expect(req.user).toMatchObject({ _id: "admin-1", role: Role.Admin });
 	});
 
-	it("rejects User with 403 Forbidden on admin-only routes", () => {
-		const guard = createGuard();
-		const token = signToken({ _id: "user-1", role: Role.User });
-		const ctx = createExecutionContext(
-			MixedController.prototype.adminOnly,
-			MixedController,
-			{ headers: { authorization: `Bearer ${token}` } },
-		);
-
-		expect(() => guard.canActivate(ctx)).toThrow(ForbiddenException);
-	});
-
-	it("allows User and Admin on client-app routes", () => {
+	it("rejects User and Trainer with 403 Forbidden on admin-only routes", () => {
 		const guard = createGuard();
 		const userToken = signToken({ _id: "user-1", role: Role.User });
+		const trainerToken = signToken({ _id: "trainer-1", role: Role.Trainer });
+
+		const userCtx = createExecutionContext(
+			MixedController.prototype.adminOnly,
+			MixedController,
+			{ headers: { authorization: `Bearer ${userToken}` } },
+		);
+		const trainerCtx = createExecutionContext(
+			MixedController.prototype.adminOnly,
+			MixedController,
+			{ headers: { authorization: `Bearer ${trainerToken}` } },
+		);
+
+		expect(() => guard.canActivate(userCtx)).toThrow(ForbiddenException);
+		expect(() => guard.canActivate(trainerCtx)).toThrow(ForbiddenException);
+	});
+
+	it("allows Admin and Trainer on staff-only routes and rejects User with 403", () => {
+		const guard = createGuard();
+		const adminToken = signToken({ _id: "admin-1", role: Role.Admin });
+		const trainerToken = signToken({ _id: "trainer-1", role: Role.Trainer });
+		const userToken = signToken({ _id: "user-1", role: Role.User });
+
+		const adminCtx = createExecutionContext(
+			MixedController.prototype.staffOnly,
+			MixedController,
+			{ headers: { authorization: `Bearer ${adminToken}` } },
+		);
+		const trainerCtx = createExecutionContext(
+			MixedController.prototype.staffOnly,
+			MixedController,
+			{ headers: { authorization: `Bearer ${trainerToken}` } },
+		);
+		const userCtx = createExecutionContext(
+			MixedController.prototype.staffOnly,
+			MixedController,
+			{ headers: { authorization: `Bearer ${userToken}` } },
+		);
+
+		expect(guard.canActivate(adminCtx)).toBe(true);
+		expect(guard.canActivate(trainerCtx)).toBe(true);
+		expect(() => guard.canActivate(userCtx)).toThrow(ForbiddenException);
+	});
+
+	it("allows User, Trainer, and Admin on client-app routes", () => {
+		const guard = createGuard();
+		const userToken = signToken({ _id: "user-1", role: Role.User });
+		const trainerToken = signToken({ _id: "trainer-1", role: Role.Trainer });
 		const adminToken = signToken({ _id: "admin-1", role: Role.Admin });
 
 		const userCtx = createExecutionContext(
 			MixedController.prototype.clientAllowed,
 			MixedController,
 			{ headers: { authorization: `Bearer ${userToken}` } },
+		);
+		const trainerCtx = createExecutionContext(
+			MixedController.prototype.clientAllowed,
+			MixedController,
+			{ headers: { authorization: `Bearer ${trainerToken}` } },
 		);
 		const adminCtx = createExecutionContext(
 			MixedController.prototype.clientAllowed,
@@ -125,10 +172,11 @@ describe("RolesGuard", () => {
 		);
 
 		expect(guard.canActivate(userCtx)).toBe(true);
+		expect(guard.canActivate(trainerCtx)).toBe(true);
 		expect(guard.canActivate(adminCtx)).toBe(true);
 	});
 
-	it("rejects legacy 'Client' role on standardized Admin/User routes", () => {
+	it("rejects legacy 'Client' role on standardized Admin/Trainer/User routes", () => {
 		const guard = createGuard();
 		const legacyToken = signToken({ _id: "legacy-1", role: "Client" });
 		const ctx = createExecutionContext(
@@ -140,9 +188,10 @@ describe("RolesGuard", () => {
 		expect(() => guard.canActivate(ctx)).toThrow(ForbiddenException);
 	});
 
-	it("supports query ?token= fallback for SSE endpoints (allows Admin, rejects User)", () => {
+	it("supports query ?token= fallback for SSE endpoints (allows Admin/Trainer, rejects User)", () => {
 		const guard = createGuard();
 		const adminToken = signToken({ _id: "admin-1", role: Role.Admin });
+		const trainerToken = signToken({ _id: "trainer-1", role: Role.Trainer });
 		const userToken = signToken({ _id: "user-1", role: Role.User });
 
 		const adminReq: Record<string, unknown> = {
@@ -150,15 +199,22 @@ describe("RolesGuard", () => {
 			query: { token: adminToken },
 		};
 		const adminCtx = createExecutionContext(
-			MixedController.prototype.adminOnly,
+			MixedController.prototype.staffOnly,
 			MixedController,
 			adminReq,
 		);
 		expect(guard.canActivate(adminCtx)).toBe(true);
 		expect(adminReq.user).toMatchObject({ _id: "admin-1", role: Role.Admin });
 
+		const trainerCtx = createExecutionContext(
+			MixedController.prototype.staffOnly,
+			MixedController,
+			{ headers: {}, query: { token: trainerToken } },
+		);
+		expect(guard.canActivate(trainerCtx)).toBe(true);
+
 		const userCtx = createExecutionContext(
-			MixedController.prototype.adminOnly,
+			MixedController.prototype.staffOnly,
 			MixedController,
 			{ headers: {}, query: { token: userToken } },
 		);
@@ -218,37 +274,55 @@ describe("RolesGuard", () => {
 		expect(() => guard.canActivate(ctx)).toThrow(ForbiddenException);
 	});
 
-	it("exposes only Admin and User in Role constant", () => {
-		expect(Role).toEqual({ Admin: "Admin", User: "User" });
+	it("exposes canonical Admin, Trainer, and User roles consistently", () => {
+		expect(Role).toEqual({
+			Admin: "Admin",
+			Trainer: "Trainer",
+			User: "User",
+		});
+		expect(EClientRole.ADMIN).toBe("Admin");
+		expect(EClientRole.TRAINER).toBe("Trainer");
+		expect(EClientRole.CLIENT).toBe("User");
 		expect(ROLES_KEY).toBe("roles");
 	});
 });
 
 describe("ownership.utils", () => {
-	it("allows Admin for any targetUserId", () => {
+	it("identifies Admin and Trainer as staff roles", () => {
+		expect(isStaffRole(Role.Admin)).toBe(true);
+		expect(isStaffRole(Role.Trainer)).toBe(true);
+		expect(isStaffRole(Role.User)).toBe(false);
+		expect(isStaffRole(undefined)).toBe(false);
+	});
+
+	it("allows Admin and Trainer for any targetUserId", () => {
 		expect(() =>
-			assertSelfOrAdmin({ _id: "admin-1", role: Role.Admin }, "client-99"),
+			assertSelfOrStaff({ _id: "admin-1", role: Role.Admin }, "client-99"),
 		).not.toThrow();
+		expect(() =>
+			assertSelfOrStaff({ _id: "trainer-1", role: Role.Trainer }, "client-99"),
+		).not.toThrow();
+		expect(assertSelfOrAdmin).toBe(assertSelfOrStaff);
 	});
 
 	it("allows User only for their own targetUserId", () => {
 		expect(() =>
-			assertSelfOrAdmin({ _id: "client-1", role: Role.User }, "client-1"),
+			assertSelfOrStaff({ _id: "client-1", role: Role.User }, "client-1"),
 		).not.toThrow();
 		expect(() =>
-			assertSelfOrAdmin({ id: "client-1", role: Role.User }, "client-1"),
+			assertSelfOrStaff({ id: "client-1", role: Role.User }, "client-1"),
 		).not.toThrow();
 		expect(() =>
-			assertSelfOrAdmin({ _id: "client-1", role: Role.User }, "client-2"),
+			assertSelfOrStaff({ _id: "client-1", role: Role.User }, "client-2"),
 		).toThrow(ForbiddenException);
 	});
 
 	it("rejects missing user or missing user id", () => {
-		expect(() => assertSelfOrAdmin(undefined, "client-1")).toThrow(
+		expect(() => assertSelfOrStaff(undefined, "client-1")).toThrow(
 			ForbiddenException,
 		);
 		expect(() =>
-			assertSelfOrAdmin({ role: Role.User }, "client-1"),
+			assertSelfOrStaff({ role: Role.User }, "client-1"),
 		).toThrow(ForbiddenException);
 		expect(getAuthenticatedUserId(undefined)).toBeUndefined();
 	});

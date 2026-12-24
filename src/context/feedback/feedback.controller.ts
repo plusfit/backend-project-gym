@@ -30,7 +30,7 @@ export class FeedbackController {
   // ========== RUTAS DE CLIENTE ==========
 
   @Post()
-  @Roles(Role.Admin, Role.User)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Enviar feedback / sugerencia (cliente autenticado)' })
   @ApiResponse({ status: 201, description: 'Feedback enviado' })
@@ -51,7 +51,7 @@ export class FeedbackController {
   // ========== RUTAS ADMINISTRATIVAS ==========
 
   @Get()
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Obtener feedbacks con filtros y paginación' })
   @ApiResponse({ status: 200, description: 'Lista paginada de feedbacks' })
@@ -65,7 +65,7 @@ export class FeedbackController {
   }
 
   @Patch(':id/status')
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Actualizar estado de un feedback' })
   @ApiResponse({ status: 200, description: 'Estado del feedback actualizado' })
