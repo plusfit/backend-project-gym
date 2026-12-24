@@ -4,11 +4,10 @@ import mongoose from "mongoose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Keep real axios from being cached before notification specs (isolate: false).
+ * Use Vitest's standard automock for axios (matching notification specs)
+ * so module caching under `isolate: false` shares the same mock binding.
  */
-vi.mock("axios", () => ({
-	default: { get: vi.fn(), post: vi.fn(), isCancel: vi.fn(), CancelToken: { source: vi.fn() } },
-}));
+vi.mock("axios");
 vi.mock("firebase-admin", () => ({
 	default: {
 		auth: vi.fn().mockReturnValue({

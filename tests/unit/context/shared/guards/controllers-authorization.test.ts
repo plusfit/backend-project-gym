@@ -56,9 +56,7 @@ vi.mock("../../../../../src/context/routines/services/sub-routines.service", () 
 vi.mock("../../../../../src/context/schedules/schedules.service", () => ({
 	SchedulesService: class SchedulesService {},
 }));
-vi.mock("axios", () => ({
-	default: { get: vi.fn(), post: vi.fn(), isCancel: vi.fn(), CancelToken: { source: vi.fn() } },
-}));
+vi.mock("axios");
 
 import { AuthController } from "../../../../../src/context/auth/auth.controller";
 import { CategoriesController } from "../../../../../src/context/categories/categories.controller";
