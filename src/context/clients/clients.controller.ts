@@ -22,6 +22,7 @@ import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.deco
 import {
   assertSelfOrStaff,
   AuthenticatedUser,
+  getAuthenticatedUserId,
   isStaffRole,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -39,19 +40,39 @@ import { ClientFilters } from "./interfaces/clients.interface";
 export class ClientsController {
   constructor(private readonly clientsService: ClientsService) { }
 
-  private async assertTargetNotAdminForNonAdmin(
+  private async assertTrainerCanManageTarget(
     user: AuthenticatedUser | undefined,
     targetId: string,
-    message = "No tienes permiso para acceder o modificar cuentas de administrador",
-  ): Promise<void> {
+    options: { allowSelf: boolean; message?: string },
+  ): Promise<{ role?: string } | null> {
     if (user?.role === Role.Admin) {
-      return;
+      return null;
+    }
+
+    const isSelf = getAuthenticatedUserId(user) === String(targetId);
+    if (!options.allowSelf && isSelf) {
+      throw new ForbiddenException(
+        options.message ??
+          "No tienes permiso para realizar esta acción sobre tu propia cuenta",
+      );
     }
 
     const targetClient = await this.clientsService.findOne(targetId);
     if (targetClient?.role === Role.Admin) {
-      throw new ForbiddenException(message);
+      throw new ForbiddenException(
+        options.message ??
+          "No tienes permiso para acceder o modificar cuentas de administrador",
+      );
     }
+
+    if (targetClient?.role === Role.Trainer && (!options.allowSelf || !isSelf)) {
+      throw new ForbiddenException(
+        options.message ??
+          "No tienes permiso para acceder o modificar cuentas de otros entrenadores",
+      );
+    }
+
+    return targetClient;
   }
 
   @Get("export/csv")
@@ -150,7 +171,9 @@ export class ClientsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     assertSelfOrStaff(user, id);
-    await this.assertTargetNotAdminForNonAdmin(user, id);
+    if (user?.role === Role.Trainer) {
+      await this.assertTrainerCanManageTarget(user, id, { allowSelf: true });
+    }
     const isValid = await this.clientsService.validateClientPassword(id, validatePasswordDto.password);
     return { isValid };
   }
@@ -168,7 +191,9 @@ export class ClientsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     assertSelfOrStaff(user, id, "Solo puedes actualizar tu propia imagen de perfil");
-    await this.assertTargetNotAdminForNonAdmin(user, id);
+    if (user?.role === Role.Trainer) {
+      await this.assertTrainerCanManageTarget(user, id, { allowSelf: true });
+    }
 
     return this.clientsService.updateAvatar(id, updateAvatarDto.avatarUrl);
   }
@@ -219,21 +244,17 @@ export class ClientsController {
         );
       }
     } else if (user?.role !== Role.Admin) {
-      const targetClient = await this.clientsService.findOne(id);
-      if (targetClient?.role === Role.Admin) {
-        throw new ForbiddenException(
-          "No tienes permiso para modificar cuentas de administrador",
-        );
-      }
+      const targetClient = await this.assertTrainerCanManageTarget(user, id, {
+        allowSelf: true,
+      });
 
-      if (
-        updateClientDto.role !== undefined &&
-        (updateClientDto.role !== EClientRole.CLIENT ||
-          (targetClient && updateClientDto.role !== targetClient.role))
-      ) {
-        throw new ForbiddenException(
-          "Solo un administrador puede asignar o cambiar roles",
-        );
+      if (updateClientDto.role !== undefined) {
+        const currentRole = targetClient?.role ?? EClientRole.CLIENT;
+        if (updateClientDto.role !== currentRole) {
+          throw new ForbiddenException(
+            "Solo un administrador puede asignar o cambiar roles",
+          );
+        }
       }
     }
 
@@ -248,11 +269,11 @@ export class ClientsController {
     @Body("disabled") disabled: boolean,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    await this.assertTargetNotAdminForNonAdmin(
-      user,
-      id,
-      "No tienes permiso para modificar el estado de una cuenta de administrador",
-    );
+    await this.assertTrainerCanManageTarget(user, id, {
+      allowSelf: false,
+      message:
+        "No tienes permiso para modificar el estado de esta cuenta",
+    });
     return this.clientsService.toggleDisabled(id, disabled);
   }
 
@@ -263,11 +284,10 @@ export class ClientsController {
     @Param("id") id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    await this.assertTargetNotAdminForNonAdmin(
-      user,
-      id,
-      "No tienes permiso para eliminar cuentas de administrador",
-    );
+    await this.assertTrainerCanManageTarget(user, id, {
+      allowSelf: false,
+      message: "No tienes permiso para eliminar esta cuenta",
+    });
     return this.clientsService.remove(id);
   }
 }

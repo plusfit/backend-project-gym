@@ -359,9 +359,10 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 		).resolves.toEqual({ _id: "user-a" });
 	});
 
-	it("ClientsController prevents Trainer from creating Admin/Trainer or mutating/inspecting Admin accounts", async () => {
+	it("ClientsController prevents Trainer from creating Admin/Trainer, changing roles, touching Admin/other Trainer accounts, or disabling/deleting self", async () => {
 		const clientsById: Record<string, { _id: string; role: string }> = {
 			"user-a": { _id: "user-a", role: Role.User },
+			"trainer-1": { _id: "trainer-1", role: Role.Trainer },
 			"trainer-2": { _id: "trainer-2", role: Role.Trainer },
 			"admin-target": { _id: "admin-target", role: Role.Admin },
 		};
@@ -394,7 +395,7 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			controller.create({ email: "a@b.com", role: EClientRole.ADMIN }, admin),
 		).not.toThrow();
 
-		// PATCH /clients/:id: Trainer cannot promote anyone to Admin/Trainer or mutate an Admin account
+		// PATCH /clients/:id: Trainer cannot promote/change roles or mutate Admin or another Trainer
 		await expect(
 			controller.update("user-a", { role: EClientRole.ADMIN }, trainer),
 		).rejects.toThrow(ForbiddenException);
@@ -402,21 +403,43 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			controller.update("user-a", { role: EClientRole.TRAINER }, trainer),
 		).rejects.toThrow(ForbiddenException);
 		await expect(
+			controller.update("trainer-1", { role: EClientRole.ADMIN }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("trainer-1", { role: EClientRole.CLIENT }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("trainer-2", { userInfo: { name: "Other" } }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
 			controller.update("trainer-2", { role: EClientRole.CLIENT }, trainer),
 		).rejects.toThrow(ForbiddenException);
 		await expect(
 			controller.update("admin-target", { userInfo: { name: "Hacked" } }, trainer),
 		).rejects.toThrow(ForbiddenException);
-		// Trainer CAN update a User client normally (with omitted or unchanged User role)
+		// Trainer CAN update a User client and their OWN profile (including with unchanged role: "Trainer")
 		await expect(
 			controller.update("user-a", { userInfo: { name: "Juan" } }, trainer),
 		).resolves.toEqual({ _id: "user-a" });
 		await expect(
 			controller.update("user-a", { role: EClientRole.CLIENT }, trainer),
 		).resolves.toEqual({ _id: "user-a" });
-		// Admin CAN modify Admin accounts and assign roles
+		await expect(
+			controller.update(
+				"trainer-1",
+				{ role: EClientRole.TRAINER, userInfo: { name: "Self Trainer" } },
+				trainer,
+			),
+		).resolves.toEqual({ _id: "user-a" });
+		await expect(
+			controller.update("trainer-1", { userInfo: { name: "Self Trainer" } }, trainer),
+		).resolves.toEqual({ _id: "user-a" });
+		// Admin CAN modify Admin/Trainer accounts and assign roles
 		await expect(
 			controller.update("user-a", { role: EClientRole.ADMIN }, admin),
+		).resolves.toEqual({ _id: "user-a" });
+		await expect(
+			controller.update("trainer-2", { userInfo: { name: "Edited Trainer" } }, admin),
 		).resolves.toEqual({ _id: "user-a" });
 		await expect(
 			controller.update("admin-target", { userInfo: { name: "Admin" } }, admin),
@@ -427,34 +450,72 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			controller.getClientPassword("user-a"),
 		).resolves.toMatchObject({ hasPassword: true });
 
-		// PATCH :id/disabled, DELETE :id, PATCH :id/avatar, POST :id/validate-password
-
+		// PATCH :id/disabled: Trainer blocked on Admin, other Trainer, and self; allowed on User; Admin allowed on all
 		await expect(
 			controller.toggleDisabled("admin-target", true, trainer),
 		).rejects.toThrow(ForbiddenException);
 		await expect(
+			controller.toggleDisabled("trainer-2", true, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.toggleDisabled("trainer-1", true, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
 			controller.toggleDisabled("user-a", true, trainer),
 		).resolves.toMatchObject({ disabled: true });
+		await expect(
+			controller.toggleDisabled("trainer-2", true, admin),
+		).resolves.toMatchObject({ disabled: true });
 
+		// DELETE :id: Trainer blocked on Admin, other Trainer, and self; allowed on User; Admin allowed on all
 		await expect(
 			controller.remove("admin-target", trainer),
 		).rejects.toThrow(ForbiddenException);
 		await expect(
+			controller.remove("trainer-2", trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.remove("trainer-1", trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
 			controller.remove("user-a", trainer),
 		).resolves.toMatchObject({ deleted: true });
+		await expect(
+			controller.remove("trainer-2", admin),
+		).resolves.toMatchObject({ deleted: true });
 
+		// PATCH :id/avatar: Trainer blocked on Admin and other Trainer; allowed on self and User; Admin allowed on all
 		await expect(
 			controller.updateAvatar("admin-target", { avatarUrl: "https://x" }, trainer),
 		).rejects.toThrow(ForbiddenException);
 		await expect(
+			controller.updateAvatar("trainer-2", { avatarUrl: "https://x" }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.updateAvatar("trainer-1", { avatarUrl: "https://x" }, trainer),
+		).resolves.toEqual({ _id: "user-a" });
+		await expect(
 			controller.updateAvatar("user-a", { avatarUrl: "https://x" }, trainer),
 		).resolves.toEqual({ _id: "user-a" });
+		await expect(
+			controller.updateAvatar("trainer-2", { avatarUrl: "https://x" }, admin),
+		).resolves.toEqual({ _id: "user-a" });
 
+		// POST :id/validate-password: Trainer blocked on Admin and other Trainer; allowed on self and User; Admin allowed on all
 		await expect(
 			controller.validatePassword("admin-target", { password: "x" }, trainer),
 		).rejects.toThrow(ForbiddenException);
 		await expect(
+			controller.validatePassword("trainer-2", { password: "x" }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.validatePassword("trainer-1", { password: "x" }, trainer),
+		).resolves.toEqual({ isValid: true });
+		await expect(
 			controller.validatePassword("user-a", { password: "x" }, trainer),
+		).resolves.toEqual({ isValid: true });
+		await expect(
+			controller.validatePassword("trainer-2", { password: "x" }, admin),
 		).resolves.toEqual({ isValid: true });
 	});
 
