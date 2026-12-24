@@ -3,6 +3,7 @@ import {
   forwardRef,
   Inject,
   Injectable,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -21,6 +22,7 @@ import { AUTH_REPOSITORY } from "@/src/context/auth/repositories/auth.repository
 import { toTitleCase } from "@/src/context/shared/utils/string.utils";
 
 import { ClientsService } from "../clients/clients.service";
+import { stripSensitiveClientFields } from "../clients/utils/sanitize-client.util";
 import { OnboardingService } from "../onboarding/onboarding.service";
 import {
   AuthErrorResponse,
@@ -57,7 +59,7 @@ export class AuthService {
       // Mark invitation code as used
       await this.consumeInvitationCode(registerDto.invitationCode, result._id.toString());
 
-      return result;
+      return stripSensitiveClientFields(result);
     } catch (error: any) {
       if (error instanceof UnauthorizedException || error.message.includes("invitation code")) {
         throw error;
@@ -254,53 +256,79 @@ export class AuthService {
   }
 
   async refreshToken(refreshToken: RefreshTokenAuthDto): Promise<TokenResponse | AuthErrorResponse> {
+    const _refreshToken = refreshToken.refreshToken;
+    const refreshSecret =
+      this.configService.get<string>("JWT_REFRESH_SECRET");
+
+    if (!refreshSecret) {
+      return {
+        success: false,
+        error: "JWT_REFRESH_SECRET no está configurado.",
+      };
+    }
+
+    // verifico y decodifico el refresh token
+    let decoded: jwt.JwtPayload;
     try {
-      const _refreshToken = refreshToken.refreshToken;
-      const refreshSecret =
-        this.configService.get<string>("JWT_REFRESH_SECRET");
-
-      if (!refreshSecret) {
-        throw new Error("JWT_REFRESH_SECRET no está configurado.");
-      }
-
-      //verifico y decodifico el refresh token
-      const decoded = jwt.verify(
+      decoded = jwt.verify(
         _refreshToken,
         refreshSecret,
       ) as jwt.JwtPayload;
-      const userId = decoded._id;
-
-      //obtengo el refresh token almacenado del usuario
-      const storedRefreshToken =
-        await this.authRepository.getRefreshToken(userId);
-
-      if (storedRefreshToken !== _refreshToken) {
-        throw new Error("Token de actualización inválido");
-      }
-
-      // elimino los campos exp e iat para que se generen de nuevo a lo que no uso las variables tengo que comentarlas con eslint
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { exp, iat, ...payloadWithoutExp } = decoded;
-
-      // Genero nuevos tokens
-      const newTokens = this.createToken(payloadWithoutExp);
-
-      //guardo el nuevo refresh token
-      await this.authRepository.saveRefreshToken(
-        userId,
-        newTokens.refreshToken,
-      );
-
-      return {
-        accessToken: newTokens.accessToken,
-        refreshToken: newTokens.refreshToken,
-      };
     } catch (error: any) {
       return {
         success: false,
         error: error.message,
       };
     }
+
+    const userId = decoded._id;
+
+    // obtengo el refresh token almacenado del usuario
+    let storedRefreshToken: string;
+    try {
+      storedRefreshToken = await this.authRepository.getRefreshToken(userId);
+    } catch (error: any) {
+      if (error?.name === "CastError") {
+        return {
+          success: false,
+          error: error.message,
+        };
+      }
+      throw new ServiceUnavailableException(
+        "Servicio temporalmente no disponible",
+      );
+    }
+
+    if (storedRefreshToken !== _refreshToken) {
+      return {
+        success: false,
+        error: "Token de actualización inválido",
+      };
+    }
+
+    // elimino los campos exp e iat para que se generen de nuevo a lo que no uso las variables tengo que comentarlas con eslint
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { exp, iat, ...payloadWithoutExp } = decoded;
+
+    // Genero nuevos tokens
+    const newTokens = this.createToken(payloadWithoutExp);
+
+    // guardo el nuevo refresh token
+    try {
+      await this.authRepository.saveRefreshToken(
+        userId,
+        newTokens.refreshToken,
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        "Servicio temporalmente no disponible",
+      );
+    }
+
+    return {
+      accessToken: newTokens.accessToken,
+      refreshToken: newTokens.refreshToken,
+    };
   }
 
   async googleLogin(googleAuthDto: GoogleAuthDto) {
@@ -367,18 +395,29 @@ export class AuthService {
         (googleAuthDto.name || googleAuthDto.avatarUrl) &&
         !_doc.userInfo?.name
       ) {
-        const userInfo = _doc.userInfo || {};
+        const userInfoUpdate: Record<string, unknown> = {};
 
         if (googleAuthDto.name) {
-          userInfo.name = toTitleCase(googleAuthDto.name);
+          userInfoUpdate.name = toTitleCase(googleAuthDto.name);
         }
 
         if (googleAuthDto.avatarUrl) {
-          userInfo.avatarUrl = googleAuthDto.avatarUrl;
+          userInfoUpdate.avatarUrl = googleAuthDto.avatarUrl;
         }
 
-        // Actualizar el usuario con la información de Google
-        await this.authRepository.updateUserInfo(_doc._id, userInfo);
+        // Actualizar solo los campos provistos sin sobrescribir otros campos de userInfo
+        await this.authRepository.updateUserInfo(_doc._id, userInfoUpdate);
+
+        // Reflejar los nuevos campos en el documento en memoria para que el token emitido los incluya
+        if (_doc.userInfo && typeof _doc.userInfo === "object") {
+          const existingUserInfo =
+            typeof _doc.userInfo.toObject === "function"
+              ? _doc.userInfo.toObject()
+              : _doc.userInfo;
+          _doc.userInfo = { ...existingUserInfo, ...userInfoUpdate };
+        } else {
+          _doc.userInfo = { ...userInfoUpdate };
+        }
       }
 
       const payload = {

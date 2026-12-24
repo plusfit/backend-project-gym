@@ -28,6 +28,10 @@ import { NotificationReason, NotificationStatus } from "../notifications/schemas
 import { SchedulesService } from "../schedules/schedules.service";
 import { CreateClientDto } from "./dto/create-client.dto";
 import { ClientFilters } from "./interfaces/clients.interface";
+import {
+  stripSensitiveClientFields,
+  stripSensitiveClientFieldsList,
+} from "./utils/sanitize-client.util";
 
 @Injectable()
 export class ClientsService {
@@ -94,7 +98,7 @@ export class ClientsService {
       this.clientRepository.countClients(filters),
     ]);
 
-    return { data, total, page, limit };
+    return { data: stripSensitiveClientFieldsList(data), total, page, limit };
   }
 
   async exportClientsCsv(clientFilters: ClientFilters, message: string) {
@@ -140,7 +144,7 @@ export class ClientsService {
       }
 
       // Devolvemos el array de clientes obtenidos
-      return clients;
+      return stripSensitiveClientFieldsList(clients);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("Error al obtener los clientes:", error);
@@ -178,7 +182,7 @@ export class ClientsService {
     }
 
     return {
-      ...client.toObject(),
+      ...stripSensitiveClientFields(client),
       schedules: schedulesResult
     };
   }
@@ -211,7 +215,7 @@ export class ClientsService {
       }
       const newClient = await this.clientRepository.createClient(createClientDto);
 
-      return newClient;
+      return stripSensitiveClientFields(newClient);
     } catch (error: any) {
       throw new HttpException(
         `Error creating client: ${error.message}`,
@@ -220,14 +224,18 @@ export class ClientsService {
     }
   }
 
-  update(id: string, updateClientDto: UpdateClientDto) {
+  async update(id: string, updateClientDto: UpdateClientDto) {
     updateClientDto.isOnboardingCompleted = true;
     if (updateClientDto.userInfo && updateClientDto.userInfo.name) {
       updateClientDto.userInfo.name = toTitleCase(
         updateClientDto.userInfo.name,
       );
     }
-    return this.clientRepository.updateClient(id, updateClientDto);
+    const updatedClient = await this.clientRepository.updateClient(
+      id,
+      updateClientDto,
+    );
+    return stripSensitiveClientFields(updatedClient);
   }
 
   async updateAvatar(id: string, avatarUrl: string) {
@@ -238,15 +246,10 @@ export class ClientsService {
         throw new NotFoundException(`Cliente con ID ${id} no encontrado`);
       }
 
-
-      const userInfo = {
-        ...(client.userInfo || {}),
-        avatarUrl: avatarUrl
-      }
-
-      client.userInfo = userInfo;
-
-      return await this.clientRepository.updateClient(id, client);
+      const updatedClient = await this.clientRepository.updateClient(id, {
+        userInfo: { avatarUrl },
+      });
+      return stripSensitiveClientFields(updatedClient);
     } catch (error: any) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -375,15 +378,20 @@ export class ClientsService {
       );
     }
 
-    return await this.clientRepository.assignRoutineToClient(
+    const assignedClient = await this.clientRepository.assignRoutineToClient(
       clientId,
       routineId,
     );
+    return stripSensitiveClientFields(assignedClient);
   }
 
   async assignPlanToClient(clientId: string, planId: Plan) {
     try {
-      return await this.clientRepository.assignPlanToClient(clientId, planId);
+      const updatedClient = await this.clientRepository.assignPlanToClient(
+        clientId,
+        planId,
+      );
+      return stripSensitiveClientFields(updatedClient);
     } catch (error: any) {
       throw new HttpException(
         `Error al asignar el plan al cliente: ${error.message}`,
@@ -394,7 +402,8 @@ export class ClientsService {
 
   async findClientsByPlanId(planId: string) {
     try {
-      return await this.clientRepository.findClientsByPlanId(planId);
+      const clients = await this.clientRepository.findClientsByPlanId(planId);
+      return stripSensitiveClientFieldsList(clients);
     } catch (error: any) {
       throw new HttpException(
         `Error al obtener los clientes por plan: ${error.message}`,
@@ -461,7 +470,7 @@ export class ClientsService {
         throw new NotFoundException(`Client with ID ${clientId} not found`);
       }
 
-      return client;
+      return stripSensitiveClientFields(client);
     } catch (error: any) {
       throw new HttpException(
         `Error toggling disabled status for client: ${error.message}`,
@@ -586,7 +595,7 @@ export class ClientsService {
       if (!client) {
         throw new NotFoundException(`Client with ID ${clientId} not found`);
       }
-      return client;
+      return stripSensitiveClientFields(client);
     } catch (error: any) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -619,7 +628,7 @@ export class ClientsService {
         updatedAt: new Date(),
       });
 
-      return updatedClient;
+      return stripSensitiveClientFields(updatedClient);
     } catch (error: any) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -677,7 +686,7 @@ export class ClientsService {
         updatedAt: new Date(),
       });
 
-      return updatedClient;
+      return stripSensitiveClientFields(updatedClient);
     } catch (error: any) {
       if (error instanceof NotFoundException) {
         throw error;

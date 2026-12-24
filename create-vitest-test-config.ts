@@ -5,7 +5,7 @@ export const createVitestTestConfig = (testingType: string): InlineConfig => {
 	return {
 		root: "./",
 		globals: true,
-		isolate: false,
+		isolate: true,
 		passWithNoTests: true,
 		include: [`tests/${testingType}/**/*.test.ts`],
 		env: loadEnv("test", process.cwd(), ""),

@@ -26,8 +26,9 @@ export class RolesGuard implements CanActivate {
 		}
 
 		const req = context.switchToHttp().getRequest();
-		const token = this.extractTokenFromHeader(req.headers["authorization"]);
+		const token = this.extractTokenFromRequest(req);
 		const decoded = this.verifyToken(token);
+		req.user = decoded;
 
 		const userRole = decoded?.role; //del token obtengo el rol del usuario
 
@@ -50,17 +51,24 @@ export class RolesGuard implements CanActivate {
 		]);
 	}
 
-	private extractTokenFromHeader(authHeader: string | undefined): string {
-		if (!authHeader) {
-			throw new UnauthorizedException("Encabezado de autorización no encontrado");
+	private extractTokenFromRequest(req: any): string {
+		const authHeader: string | undefined = req.headers?.["authorization"];
+		if (authHeader) {
+			const token = authHeader.split(" ")[1];
+			if (!token) {
+				throw new UnauthorizedException("Token no encontrado");
+			}
+			return token;
 		}
 
-		const token = authHeader.split(" ")[1];
-		if (!token) {
-			throw new UnauthorizedException("Token no encontrado");
+		const queryToken = (req.query as Record<string, string> | undefined)?.[
+			"token"
+		];
+		if (queryToken) {
+			return queryToken;
 		}
 
-		return token;
+		throw new UnauthorizedException("Encabezado de autorización no encontrado");
 	}
 
 	private verifyToken(token: string): any {

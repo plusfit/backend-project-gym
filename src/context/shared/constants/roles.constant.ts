@@ -1,5 +1,5 @@
 export const Role = {
 	Admin: "Admin",
-	Client: "Client",
+	Trainer: "Trainer",
 	User: "User",
 };

@@ -42,7 +42,7 @@ export class DailyDecrementService {
 			// Find all active clients
 			const activeClients = await this.clientModel.find({
 				disabled: { $ne: true }, // Only process active clients
-				role: { $ne: EClientRole.ADMIN } // Admins never consume available days
+				role: { $nin: [EClientRole.ADMIN, EClientRole.TRAINER] } // Admins and Trainers never consume available days
 			});
 
 			let decrementedCount = 0;
@@ -100,7 +100,7 @@ export class DailyDecrementService {
 		try {
 			const filter: any = {
 				disabled: { $ne: true },
-				role: { $ne: EClientRole.ADMIN }
+				role: { $nin: [EClientRole.ADMIN, EClientRole.TRAINER] }
 			};
 
 			if (clientId) {

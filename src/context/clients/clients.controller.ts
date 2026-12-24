@@ -17,7 +17,14 @@ import { ClientsService } from "@/src/context/clients/clients.service";
 import { GetClientsDto } from "@/src/context/clients/dto/get-clients.dto";
 import { UpdateClientDto } from "@/src/context/clients/dto/update-client.dto";
 import { Role } from "@/src/context/shared/constants/roles.constant";
+import { EClientRole } from "@/src/context/shared/enums/clients-role.enum";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
+import {
+  assertSelfOrStaff,
+  assertTrainerCanManageClient,
+  AuthenticatedUser,
+  isStaffRole,
+} from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
@@ -35,7 +42,7 @@ export class ClientsController {
 
   @Get("export/csv")
   @ApiOperation({ summary: "Export clients to CSV" })
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
   async exportCsv(@Query() exportClientsDto: ExportClientsDto, @Res() res: any) {
     const filters: ClientFilters = {
@@ -54,11 +61,15 @@ export class ClientsController {
   }
 
   @Post("list")
+  @Roles(Role.Admin, Role.Trainer)
+  @UseGuards(RolesGuard)
   getListClients(@Body() clientsIdsDto: ClientsIdsDto) {
     return this.clientsService.getListClients(clientsIdsDto.clientsIds);
   }
 
   @Get("count/active")
+  @Roles(Role.Admin, Role.Trainer)
+  @UseGuards(RolesGuard)
   @ApiOperation({ summary: "Get total count of active (non-disabled) clients" })
   @ApiResponse({ status: 200, description: "Returns the number of active clients" })
   async getActiveClientsCount() {
@@ -66,8 +77,8 @@ export class ClientsController {
   }
 
   @Get()
-  // @Roles(Role.Admin)
-  // @UseGuards(RolesGuard)
+  @Roles(Role.Admin, Role.Trainer)
+  @UseGuards(RolesGuard)
   findAll(@Query() getClientsDto: GetClientsDto) {
     const filters: ClientFilters = {
       name: getClientsDto.name,
@@ -93,9 +104,10 @@ export class ClientsController {
   }
 
   @Get(":id")
-  // @Roles(Role.Admin, Role.Client)
-  // @UseGuards(RolesGuard)
-  findOne(@Param("id") id: string) {
+  @Roles(Role.Admin, Role.Trainer, Role.User)
+  @UseGuards(RolesGuard)
+  findOne(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) {
+    assertSelfOrStaff(user, id);
     return this.clientsService.findOne(id);
   }
 
@@ -116,12 +128,17 @@ export class ClientsController {
   @Post(":id/validate-password")
   @ApiOperation({ summary: "Validate client password" })
   @ApiResponse({ status: 200, description: "Returns validation result" })
-  @Roles(Role.Admin, Role.Client)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
   async validatePassword(
     @Param("id") id: string,
     @Body() validatePasswordDto: ValidatePasswordDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    assertSelfOrStaff(user, id);
+    await assertTrainerCanManageClient(user, id, this.clientsService, {
+      allowSelf: true,
+    });
     const isValid = await this.clientsService.validateClientPassword(id, validatePasswordDto.password);
     return { isValid };
   }
@@ -131,47 +148,114 @@ export class ClientsController {
   @ApiResponse({ status: 200, description: "Avatar updated successfully" })
   @ApiResponse({ status: 403, description: "Forbidden - User can only update their own avatar" })
   @ApiResponse({ status: 404, description: "Client not found" })
-  @Roles(Role.User, Role.Admin)
+  @Roles(Role.User, Role.Trainer, Role.Admin)
   @UseGuards(RolesGuard)
   async updateAvatar(
     @Param("id") id: string,
     @Body() updateAvatarDto: UpdateAvatarDto,
-    @CurrentUser("_id") userId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    // Verify that the authenticated user is updating their own profile
-    if (userId !== id) {
-      throw new ForbiddenException("Solo puedes actualizar tu propia imagen de perfil");
-    }
+    assertSelfOrStaff(user, id, "Solo puedes actualizar tu propia imagen de perfil");
+    await assertTrainerCanManageClient(user, id, this.clientsService, {
+      allowSelf: true,
+    });
 
     return this.clientsService.updateAvatar(id, updateAvatarDto.avatarUrl);
   }
 
   @Post("create")
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
-  create(@Body() createClientDto: CreateClientDto) {
+  create(
+    @Body() createClientDto: CreateClientDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (
+      user?.role !== Role.Admin &&
+      createClientDto.role !== undefined &&
+      createClientDto.role !== EClientRole.CLIENT
+    ) {
+      throw new ForbiddenException(
+        "Solo un administrador puede crear cuentas con rol de administrador o entrenador",
+      );
+    }
     return this.clientsService.create(createClientDto);
   }
 
   @Patch(":id")
-  @Roles(Role.Admin, Role.Client)
+  @Roles(Role.Admin, Role.Trainer, Role.User)
   @UseGuards(RolesGuard)
-  update(@Param("id") id: string, @Body() updateClientDto: UpdateClientDto) {
+  async update(
+    @Param("id") id: string,
+    @Body() updateClientDto: UpdateClientDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    assertSelfOrStaff(user, id, "Solo puedes actualizar tu propio perfil");
+
+    if (!isStaffRole(user?.role)) {
+      const restrictedFields: Array<keyof UpdateClientDto> = [
+        "role",
+        "planId",
+        "routineId",
+        "availablePoints",
+        "refreshToken",
+      ];
+      const hasRestrictedField = restrictedFields.some(
+        (field) => updateClientDto[field] !== undefined,
+      );
+      if (hasRestrictedField) {
+        throw new ForbiddenException(
+          "No tienes permiso para modificar campos administrativos",
+        );
+      }
+    } else if (user?.role !== Role.Admin) {
+      const targetClient = await assertTrainerCanManageClient(
+        user,
+        id,
+        this.clientsService,
+        { allowSelf: true },
+      );
+
+      if (updateClientDto.role !== undefined) {
+        const currentRole = targetClient?.role ?? EClientRole.CLIENT;
+        if (updateClientDto.role !== currentRole) {
+          throw new ForbiddenException(
+            "Solo un administrador puede asignar o cambiar roles",
+          );
+        }
+      }
+    }
+
     return this.clientsService.update(id, updateClientDto);
   }
 
   @Patch(":id/disabled")
+  @Roles(Role.Admin, Role.Trainer)
+  @UseGuards(RolesGuard)
   async toggleDisabled(
     @Param("id") id: string,
     @Body("disabled") disabled: boolean,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await assertTrainerCanManageClient(user, id, this.clientsService, {
+      allowSelf: false,
+      message:
+        "No tienes permiso para modificar el estado de esta cuenta",
+    });
     return this.clientsService.toggleDisabled(id, disabled);
   }
 
   @Delete(":id")
-  @Roles(Role.Admin)
+  @Roles(Role.Admin, Role.Trainer)
   @UseGuards(RolesGuard)
-  remove(@Param("id") id: string) {
+  async remove(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    await assertTrainerCanManageClient(user, id, this.clientsService, {
+      allowSelf: false,
+      message: "No tienes permiso para eliminar esta cuenta",
+    });
     return this.clientsService.remove(id);
   }
 }
