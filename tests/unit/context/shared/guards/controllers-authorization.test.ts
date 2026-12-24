@@ -114,11 +114,13 @@ function runGuardForRoute(
 }
 
 describe("Controller role metadata matrix", () => {
-	// Strictly Admin-only: Payments, Config, Organizations, Invitation-code config, Schedule config
+	// Strictly Admin-only: Payments, Config, Organizations, Invitation-code config, Schedule config, Client password
 	const adminOnlyRoutes: Array<[ControllerClass, string]> = [
 		// Auth (configuration / invitation-code management)
 		[AuthController, "generateInvitationCode"],
 		[AuthController, "getCurrentInvitationCode"],
+		// Clients (sensitive password access)
+		[ClientsController, "getClientPassword"],
 		// Config
 		[ConfigController, "create"],
 		[ConfigController, "getConfigs"],
@@ -161,7 +163,6 @@ describe("Controller role metadata matrix", () => {
 		[ClientsController, "getListClients"],
 		[ClientsController, "getActiveClientsCount"],
 		[ClientsController, "findAll"],
-		[ClientsController, "getClientPassword"],
 		[ClientsController, "create"],
 		[ClientsController, "toggleDisabled"],
 		[ClientsController, "remove"],
@@ -421,16 +422,12 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			controller.update("admin-target", { userInfo: { name: "Admin" } }, admin),
 		).resolves.toEqual({ _id: "user-a" });
 
-		// GET :id/password, PATCH :id/disabled, DELETE :id, PATCH :id/avatar, POST :id/validate-password
+		// GET :id/password is Admin-only via RolesGuard (checked in adminOnlyRoutes above); verify handler works for Admin
 		await expect(
-			controller.getClientPassword("admin-target", trainer),
-		).rejects.toThrow(ForbiddenException);
-		await expect(
-			controller.getClientPassword("user-a", trainer),
+			controller.getClientPassword("user-a"),
 		).resolves.toMatchObject({ hasPassword: true });
-		await expect(
-			controller.getClientPassword("admin-target", admin),
-		).resolves.toMatchObject({ hasPassword: true });
+
+		// PATCH :id/disabled, DELETE :id, PATCH :id/avatar, POST :id/validate-password
 
 		await expect(
 			controller.toggleDisabled("admin-target", true, trainer),

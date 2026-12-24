@@ -128,17 +128,9 @@ export class ClientsController {
   @Get(":id/password")
   @ApiOperation({ summary: "Get client password information for admin" })
   @ApiResponse({ status: 200, description: "Returns the actual password for admin access" })
-  @Roles(Role.Admin, Role.Trainer)
+  @Roles(Role.Admin)
   @UseGuards(RolesGuard)
-  async getClientPassword(
-    @Param("id") id: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
-    await this.assertTargetNotAdminForNonAdmin(
-      user,
-      id,
-      "No tienes permiso para ver la contraseña de una cuenta de administrador",
-    );
+  async getClientPassword(@Param("id") id: string) {
     const plainPassword = await this.clientsService.getClientPlainPassword(id);
     return {
       hasPassword: !!plainPassword,
