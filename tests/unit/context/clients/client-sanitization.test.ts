@@ -134,13 +134,20 @@ describe("Item 1: Client schema and response sanitization", () => {
 			);
 		});
 
-		function expectSanitized(client: Record<string, any>) {
+		function expectSanitized(client: unknown) {
 			expect(client).toBeDefined();
-			expect(client.refreshToken).toBeUndefined();
-			expect(client.password).toBeUndefined();
-			expect(client.plainPassword).toBeUndefined();
-			expect(client.userInfo?.password).toBeUndefined();
-			expect(client.userInfo?.name).toBe("Admin User");
+			expect(typeof client).toBe("object");
+			const record = client as {
+				refreshToken?: unknown;
+				password?: unknown;
+				plainPassword?: unknown;
+				userInfo?: { password?: unknown; name?: unknown };
+			};
+			expect(record.refreshToken).toBeUndefined();
+			expect(record.password).toBeUndefined();
+			expect(record.plainPassword).toBeUndefined();
+			expect(record.userInfo?.password).toBeUndefined();
+			expect(record.userInfo?.name).toBe("Admin User");
 		}
 
 		it("GET /clients (findAll) strips refreshToken and userInfo.password from listing", async () => {

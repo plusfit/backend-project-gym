@@ -1,4 +1,10 @@
-import { ExecutionContext, ForbiddenException, Type } from "@nestjs/common";
+import {
+	BadRequestException,
+	ExecutionContext,
+	ForbiddenException,
+	Type,
+	ValidationPipe,
+} from "@nestjs/common";
 import { GUARDS_METADATA } from "@nestjs/common/constants";
 import { Reflector } from "@nestjs/core";
 import jwt from "jsonwebtoken";
@@ -64,6 +70,12 @@ import { FeedbackController } from "../../../../../src/context/feedback/feedback
 import { GymAccessController } from "../../../../../src/context/gym-access/gym-access.controller";
 import { NotificationsController } from "../../../../../src/context/notifications/notifications.controller";
 import { WhatsAppController } from "../../../../../src/context/notifications/whatsapp.controller";
+import {
+	HealthInfoDto,
+	PersonalInfoDto,
+	TrainingPreferencesDto,
+} from "../../../../../src/context/onboarding/dto/create-onboarding.dto";
+import { UpdateOnboardingDto } from "../../../../../src/context/onboarding/dto/update-onboarding.dto";
 import { OnboardingController } from "../../../../../src/context/onboarding/onboarding.controller";
 import { OrganizationsController } from "../../../../../src/context/organizations/organizations.controller";
 import { PaymentsController } from "../../../../../src/context/payments/payments.controller";
@@ -71,6 +83,7 @@ import { PlansController } from "../../../../../src/context/plans/plans.controll
 import { ProductsController } from "../../../../../src/context/products/products.controller";
 import { RewardsController } from "../../../../../src/context/rewards/rewards.controller";
 import { RoutinesController } from "../../../../../src/context/routines/routines.controller";
+import { UpdateScheduleDto } from "../../../../../src/context/schedules/dto/update-schedule.dto";
 import { SchedulesController } from "../../../../../src/context/schedules/schedules.controller";
 
 const reflector = new Reflector();
@@ -939,5 +952,196 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 		await expect(
 			rewardsCtrl.realizarExchange({ rewardId: "rw-1", clientId: "admin-target" }, admin),
 		).resolves.toMatchObject({ success: true });
+	});
+
+	it("A1: PATCH /onboarding/:userId rejects userId in body for all roles and other onboarding step DTOs reject userId", async () => {
+		const pipe = new ValidationPipe({
+			whitelist: true,
+			forbidNonWhitelisted: true,
+		});
+
+		await expect(
+			pipe.transform(
+				{ userId: "admin-target", step: 2 },
+				{ type: "body", metatype: UpdateOnboardingDto },
+			),
+		).rejects.toThrow(BadRequestException);
+
+		await expect(
+			pipe.transform(
+				{ step: 2, completed: false },
+				{ type: "body", metatype: UpdateOnboardingDto },
+			),
+		).resolves.toMatchObject({ step: 2, completed: false });
+
+		await expect(
+			pipe.transform(
+				{
+					userId: "admin-target",
+					fullName: "Test User",
+					address: "123 St",
+					phone: "099123456",
+					mutual: "Mutual",
+					dateOfBirth: "1990-01-01",
+					sex: "male",
+					ci: "12345678",
+				},
+				{ type: "body", metatype: PersonalInfoDto },
+			),
+		).rejects.toThrow(BadRequestException);
+
+		await expect(
+			pipe.transform(
+				{
+					userId: "admin-target",
+					bloodPressure: "120/80",
+					history: {
+						respiratory: "None",
+						cardiac: "None",
+						chirurgical: "None",
+						injuries: "None",
+					},
+				},
+				{ type: "body", metatype: HealthInfoDto },
+			),
+		).rejects.toThrow(BadRequestException);
+
+		await expect(
+			pipe.transform(
+				{
+					userId: "admin-target",
+					trainingDays: 3,
+					trainingType: "Strength",
+				},
+				{ type: "body", metatype: TrainingPreferencesDto },
+			),
+		).rejects.toThrow(BadRequestException);
+
+		const onboardingService = {
+			update: vi.fn().mockResolvedValue({ userId: "user-a", step: 2 }),
+		};
+		const clientsService = {
+			findOne: vi.fn().mockImplementation(async (id: string) => ({
+				_id: id,
+				role: id === "admin-target" ? Role.Admin : Role.User,
+			})),
+		};
+		const onboardingCtrl = new OnboardingController(
+			onboardingService as never,
+			clientsService as never,
+		);
+
+		for (const [targetId, actor] of [
+			["user-a", userA],
+			["user-a", trainer],
+			["admin-target", admin],
+		] as const) {
+			await expect(
+				onboardingCtrl.update(
+					targetId,
+					{ userId: "hijacked-id", step: 2 } as unknown as UpdateOnboardingDto,
+					actor,
+				),
+			).rejects.toThrow(BadRequestException);
+		}
+		expect(onboardingService.update).not.toHaveBeenCalled();
+
+		await expect(
+			onboardingCtrl.update("user-a", { step: 2 }, userA),
+		).resolves.toMatchObject({ userId: "user-a", step: 2 });
+		expect(onboardingService.update).toHaveBeenCalledWith("user-a", { step: 2 });
+	});
+
+	it("A2: PATCH /schedules/:id rejects clients: null or non-arrays with 400 while preserving valid arrays and omitted clients", async () => {
+		const pipe = new ValidationPipe({
+			whitelist: true,
+			forbidNonWhitelisted: true,
+		});
+
+		for (const invalidBody of [
+			{ clients: null },
+			{ clients: "507f1f77bcf86cd799439011" },
+			{ clients: 123 },
+			{ clients: {} },
+		]) {
+			await expect(
+				pipe.transform(invalidBody, {
+					type: "body",
+					metatype: UpdateScheduleDto,
+				}),
+			).rejects.toThrow(BadRequestException);
+		}
+
+		for (const validBody of [
+			{},
+			{ maxCount: 15 },
+			{ clients: [] },
+			{ clients: ["507f1f77bcf86cd799439011"] },
+		]) {
+			await expect(
+				pipe.transform(validBody, {
+					type: "body",
+					metatype: UpdateScheduleDto,
+				}),
+			).resolves.toBeDefined();
+		}
+
+		const clientsById: Record<string, { _id: string; role: string }> = {
+			"user-a": { _id: "user-a", role: Role.User },
+			"admin-target": { _id: "admin-target", role: Role.Admin },
+		};
+		const clientsService = {
+			findOne: vi.fn().mockImplementation(async (id: string) => clientsById[id] ?? null),
+		};
+		const schedulesService = {
+			getSchedule: vi
+				.fn()
+				.mockResolvedValue({ _id: "s-1", clients: ["admin-target"] }),
+			updateSchedule: vi.fn().mockResolvedValue({ _id: "s-1" }),
+		};
+		const schedulesCtrl = new SchedulesController(
+			schedulesService as never,
+			clientsService as never,
+		);
+
+		for (const actor of [trainer, admin]) {
+			await expect(
+				schedulesCtrl.update(
+					"s-1",
+					{ clients: null } as unknown as UpdateScheduleDto,
+					actor,
+				),
+			).rejects.toThrow(BadRequestException);
+			await expect(
+				schedulesCtrl.update(
+					"s-1",
+					{ clients: "not-an-array" } as unknown as UpdateScheduleDto,
+					actor,
+				),
+			).rejects.toThrow(BadRequestException);
+		}
+		expect(schedulesService.updateSchedule).not.toHaveBeenCalled();
+
+		// Omitted clients keeps working for Trainer without touching clients
+		await expect(
+			schedulesCtrl.update("s-1", { maxCount: 15 }, trainer),
+		).resolves.toEqual({ _id: "s-1" });
+		expect(schedulesService.updateSchedule).toHaveBeenCalledWith("s-1", {
+			maxCount: 15,
+		});
+
+		// Empty array still enforces Trainer guard when removing an Admin
+		await expect(
+			schedulesCtrl.update("s-1", { clients: [] }, trainer),
+		).rejects.toThrow(ForbiddenException);
+
+		// Empty array succeeds for Trainer when removing only a User
+		schedulesService.getSchedule.mockResolvedValueOnce({
+			_id: "s-2",
+			clients: ["user-a"],
+		});
+		await expect(
+			schedulesCtrl.update("s-2", { clients: [] }, trainer),
+		).resolves.toEqual({ _id: "s-1" });
 	});
 });

@@ -67,7 +67,7 @@ export class MongoClientsRepository implements ClientsRepository {
     const safeUpdate = buildSafeClientUpdate(
       client as unknown as Record<string, unknown>,
     );
-    return await applySafeClientUpdate(this.clientModel, id, safeUpdate);
+    return await applySafeClientUpdate<Client>(this.clientModel, id, safeUpdate);
   }
 
   async countClients(filters: any = {}): Promise<number> {

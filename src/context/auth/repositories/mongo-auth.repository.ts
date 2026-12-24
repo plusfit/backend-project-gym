@@ -74,7 +74,7 @@ export class MongoAuthRepository implements AuthRepository {
 	async updateUserInfo(userId: string, userInfo: any): Promise<Client> {
 		try {
 			const dotFields = buildUserInfoDotSet(userInfo || {});
-			const updatedClient = await applySafeClientUpdate(
+			const updatedClient = await applySafeClientUpdate<Client>(
 				this.clientModel,
 				userId,
 				{ $set: dotFields },

@@ -1,4 +1,5 @@
 import {
+	BadRequestException,
 	Body,
 	Controller,
 	Delete,
@@ -115,12 +116,22 @@ export class SchedulesController {
 		@Body() updateScheduleDto: UpdateScheduleDto,
 		@CurrentUser() user: AuthenticatedUser,
 	) {
+		if (
+			updateScheduleDto?.clients !== undefined &&
+			!Array.isArray(updateScheduleDto.clients)
+		) {
+			throw new BadRequestException("clients must be an array");
+		}
+
 		if (user?.role === Role.Trainer && Array.isArray(updateScheduleDto?.clients)) {
 			const existing = await this.schedulesService.getSchedule(id);
-			const existingSet = new Set(
-				(existing?.clients ?? []).map((clientId: unknown) => String(clientId)),
+			const existingClients: unknown[] = Array.isArray(existing?.clients)
+				? existing.clients
+				: [];
+			const existingSet = new Set<string>(
+				existingClients.map((clientId) => String(clientId)),
 			);
-			const nextSet = new Set(
+			const nextSet = new Set<string>(
 				updateScheduleDto.clients.map((clientId) => String(clientId)),
 			);
 			const changedClientIds = new Set<string>();

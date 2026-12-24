@@ -6,27 +6,32 @@ const SENSITIVE_CLIENT_FIELDS = [
 
 const MONGO_PATH_NOT_VIABLE_CODE = 28;
 
+function hasToObjectMethod(
+	value: object,
+): value is { toObject: () => Record<string, unknown> } {
+	return "toObject" in value && typeof value.toObject === "function";
+}
+
+function toPlainRecord(value: object): Record<string, unknown> {
+	if (hasToObjectMethod(value)) {
+		return value.toObject();
+	}
+	return { ...(value as Record<string, unknown>) };
+}
+
 export function stripSensitiveClientFields<T>(doc: T): T {
 	if (!doc || typeof doc !== "object") {
 		return doc;
 	}
 
-	const raw =
-		typeof (doc as { toObject?: () => Record<string, unknown> }).toObject ===
-		"function"
-			? (doc as { toObject: () => Record<string, unknown> }).toObject()
-			: { ...(doc as Record<string, unknown>) };
+	const raw = toPlainRecord(doc);
 
 	for (const field of SENSITIVE_CLIENT_FIELDS) {
 		delete raw[field];
 	}
 
 	if (raw.userInfo && typeof raw.userInfo === "object") {
-		const rawUserInfo =
-			typeof (raw.userInfo as { toObject?: () => Record<string, unknown> })
-				.toObject === "function"
-				? (raw.userInfo as { toObject: () => Record<string, unknown> }).toObject()
-				: { ...(raw.userInfo as Record<string, unknown>) };
+		const rawUserInfo = toPlainRecord(raw.userInfo);
 		delete rawUserInfo.password;
 		raw.userInfo = rawUserInfo;
 	}

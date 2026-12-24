@@ -127,6 +127,14 @@ export class OnboardingController {
 		await assertTrainerCanManageClient(user, userId, this.clientsService, {
 			allowSelf: true,
 		});
+		if (
+			updateOnboardingDto &&
+			Object.prototype.hasOwnProperty.call(updateOnboardingDto, "userId")
+		) {
+			throw new BadRequestException(
+				"No se puede modificar el userId de un onboarding",
+			);
+		}
 		return this.onboardingService.update(userId, updateOnboardingDto);
 	}
 

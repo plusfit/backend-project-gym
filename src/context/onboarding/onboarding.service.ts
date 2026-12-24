@@ -53,7 +53,12 @@ export class OnboardingService {
 
 	async update(userId: string, dto: UpdateOnboardingDto): Promise<Onboarding> {
 		this.ensureUserIdProvided(userId);
-		const onboarding = await this.onboardingRepository.update(userId, dto);
+		const safeDto: UpdateOnboardingDto = {};
+		if (dto.step !== undefined) safeDto.step = dto.step;
+		if (dto.completed !== undefined) safeDto.completed = dto.completed;
+		if (dto.data !== undefined) safeDto.data = dto.data;
+
+		const onboarding = await this.onboardingRepository.update(userId, safeDto);
 		if (!onboarding) {
 			throw new NotFoundException(`Onboarding not found for user ${userId}`);
 		}
