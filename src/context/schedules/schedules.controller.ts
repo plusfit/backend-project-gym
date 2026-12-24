@@ -3,7 +3,9 @@ import {
 	Controller,
 	Delete,
 	ForbiddenException,
+	forwardRef,
 	Get,
+	Inject,
 	Param,
 	Patch,
 	Post,
@@ -17,10 +19,12 @@ import {
 	ApiTags,
 } from "@nestjs/swagger";
 
+import { ClientsService } from "@/src/context/clients/clients.service";
 import { Role } from "@/src/context/shared/constants/roles.constant";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import {
 	assertSelfOrStaff,
+	assertTrainerCanManageClient,
 	AuthenticatedUser,
 	getAuthenticatedUserId,
 	isStaffRole,
@@ -37,7 +41,11 @@ import { SchedulesService } from "./schedules.service";
 @ApiTags("schedules")
 @Controller("schedules")
 export class SchedulesController {
-	constructor(private readonly schedulesService: SchedulesService) { }
+	constructor(
+		private readonly schedulesService: SchedulesService,
+		@Inject(forwardRef(() => ClientsService))
+		private readonly clientsService: ClientsService,
+	) { }
 
 	@Post()
 	@Roles(Role.Admin, Role.Trainer)
@@ -45,7 +53,20 @@ export class SchedulesController {
 	@ApiOperation({ summary: "Crear un nuevo horario" })
 	@ApiResponse({ status: 201, description: "Horario creado exitosamente." })
 	@ApiBody({ type: CreateScheduleDto })
-	create(@Body() createScheduleDto: CreateScheduleDto) {
+	async create(
+		@Body() createScheduleDto: CreateScheduleDto,
+		@CurrentUser() user: AuthenticatedUser,
+	) {
+		if (user?.role === Role.Trainer && Array.isArray(createScheduleDto?.clients)) {
+			for (const clientId of createScheduleDto.clients) {
+				await assertTrainerCanManageClient(
+					user,
+					String(clientId),
+					this.clientsService,
+					{ allowSelf: true },
+				);
+			}
+		}
 		return this.schedulesService.createSchedule(createScheduleDto);
 	}
 
@@ -89,10 +110,32 @@ export class SchedulesController {
 	@ApiResponse({ status: 404, description: "Horario no encontrado." })
 	@ApiParam({ name: "id", type: String, description: "ID del horario" })
 	@ApiBody({ type: UpdateScheduleDto })
-	update(
+	async update(
 		@Param("id") id: string,
 		@Body() updateScheduleDto: UpdateScheduleDto,
+		@CurrentUser() user: AuthenticatedUser,
 	) {
+		if (user?.role === Role.Trainer && Array.isArray(updateScheduleDto?.clients)) {
+			const existing = await this.schedulesService.getSchedule(id);
+			const existingSet = new Set(
+				(existing?.clients ?? []).map((clientId: unknown) => String(clientId)),
+			);
+			const nextSet = new Set(
+				updateScheduleDto.clients.map((clientId) => String(clientId)),
+			);
+			const changedClientIds = new Set<string>();
+			for (const clientId of existingSet) {
+				if (!nextSet.has(clientId)) changedClientIds.add(clientId);
+			}
+			for (const clientId of nextSet) {
+				if (!existingSet.has(clientId)) changedClientIds.add(clientId);
+			}
+			for (const clientId of changedClientIds) {
+				await assertTrainerCanManageClient(user, clientId, this.clientsService, {
+					allowSelf: true,
+				});
+			}
+		}
 		return this.schedulesService.updateSchedule(id, updateScheduleDto);
 	}
 
@@ -117,7 +160,13 @@ export class SchedulesController {
 	})
 	@ApiResponse({ status: 404, description: "Horarios no encontrados." })
 	@ApiParam({ name: "id", type: String, description: "ID del Cliente" })
-	removeAllClientSchedules(@Param("id") id: string) {
+	async removeAllClientSchedules(
+		@Param("id") id: string,
+		@CurrentUser() user: AuthenticatedUser,
+	) {
+		await assertTrainerCanManageClient(user, id, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.schedulesService.deleteAllClientSchedules(id);
 	}
 
@@ -131,7 +180,7 @@ export class SchedulesController {
 	})
 	@ApiResponse({ status: 404, description: "Cliente no encontrado." })
 	@ApiParam({ name: "scheduleId", type: String, description: "ID del Horario" })
-	assignClientToSchedule(
+	async assignClientToSchedule(
 		@Param("scheduleId") scheduleId: string,
 		@Body() clientsIds: { clients: string[] },
 		@CurrentUser() user: AuthenticatedUser,
@@ -147,6 +196,18 @@ export class SchedulesController {
 			) {
 				throw new ForbiddenException(
 					"Solo puedes inscribirte a ti mismo en un horario",
+				);
+			}
+		} else if (
+			user?.role === Role.Trainer &&
+			Array.isArray(clientsIds?.clients)
+		) {
+			for (const clientId of clientsIds.clients) {
+				await assertTrainerCanManageClient(
+					user,
+					String(clientId),
+					this.clientsService,
+					{ allowSelf: true },
 				);
 			}
 		}
@@ -165,12 +226,15 @@ export class SchedulesController {
 	@ApiResponse({ status: 404, description: "Cliente no encontrado." })
 	@ApiParam({ name: "scheduleId", type: String, description: "ID del Horario" })
 	@ApiParam({ name: "clientId", type: String, description: "ID del Cliente" })
-	deleteClientFromSchedule(
+	async deleteClientFromSchedule(
 		@Param("scheduleId") scheduleId: string,
 		@Param("clientId") clientId: string,
 		@CurrentUser() user: AuthenticatedUser,
 	) {
 		assertSelfOrStaff(user, clientId, "Solo puedes cancelar tus propios turnos");
+		await assertTrainerCanManageClient(user, clientId, this.clientsService, {
+			allowSelf: true,
+		});
 		const isClient = user?.role === Role.User;
 		return this.schedulesService.deleteClientFromSchedule(scheduleId, clientId, isClient);
 	}

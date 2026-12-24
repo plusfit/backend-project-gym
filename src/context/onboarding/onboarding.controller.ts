@@ -3,8 +3,10 @@ import {
 	Body,
 	Controller,
 	Delete,
+	forwardRef,
 	Get,
 	HttpStatus,
+	Inject,
 	Param,
 	Patch,
 	Post,
@@ -20,10 +22,12 @@ import {
 	ApiTags,
 } from "@nestjs/swagger";
 
+import { ClientsService } from "@/src/context/clients/clients.service";
 import { Role } from "@/src/context/shared/constants/roles.constant";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import {
 	assertSelfOrStaff,
+	assertTrainerCanManageClient,
 	AuthenticatedUser,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -43,7 +47,11 @@ import { Onboarding } from "./schemas/onboarding.schema";
 @UseGuards(RolesGuard)
 @Controller("onboarding")
 export class OnboardingController {
-	constructor(private readonly onboardingService: OnboardingService) {}
+	constructor(
+		private readonly onboardingService: OnboardingService,
+		@Inject(forwardRef(() => ClientsService))
+		private readonly clientsService: ClientsService,
+	) {}
 
 	@Post()
 	@Roles(Role.Admin, Role.Trainer, Role.User)
@@ -53,11 +61,17 @@ export class OnboardingController {
 		type: Onboarding,
 		status: HttpStatus.CREATED,
 	})
-	create(
+	async create(
 		@Body() createOnboardingDto: CreateOnboardingDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
 		assertSelfOrStaff(user, createOnboardingDto.userId);
+		await assertTrainerCanManageClient(
+			user,
+			createOnboardingDto.userId,
+			this.clientsService,
+			{ allowSelf: true },
+		);
 		return this.onboardingService.create(createOnboardingDto);
 	}
 
@@ -104,12 +118,15 @@ export class OnboardingController {
 		description: "The onboarding record has been successfully updated",
 		type: Onboarding,
 	})
-	update(
+	async update(
 		@Param("userId") userId: string,
 		@Body() updateOnboardingDto: UpdateOnboardingDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
 		assertSelfOrStaff(user, userId);
+		await assertTrainerCanManageClient(user, userId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.onboardingService.update(userId, updateOnboardingDto);
 	}
 
@@ -129,12 +146,15 @@ export class OnboardingController {
 		description: "The onboarding step has been successfully updated",
 		type: Onboarding,
 	})
-	updateStep1(
+	async updateStep1(
 		@Param("userId") userId: string,
 		@Body() personalInfo: PersonalInfoDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
 		assertSelfOrStaff(user, userId);
+		await assertTrainerCanManageClient(user, userId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.onboardingService.updateStep(userId, 1, personalInfo);
 	}
 
@@ -154,12 +174,15 @@ export class OnboardingController {
 		description: "The onboarding step has been successfully updated",
 		type: Onboarding,
 	})
-	updateStep2(
+	async updateStep2(
 		@Param("userId") userId: string,
 		@Body() healthInfo: HealthInfoDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
 		assertSelfOrStaff(user, userId);
+		await assertTrainerCanManageClient(user, userId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.onboardingService.updateStep(userId, 2, healthInfo);
 	}
 
@@ -179,12 +202,15 @@ export class OnboardingController {
 		description: "The onboarding step has been successfully updated",
 		type: Onboarding,
 	})
-	updateStep3(
+	async updateStep3(
 		@Param("userId") userId: string,
 		@Body() trainingPreferences: TrainingPreferencesDto,
 		@CurrentUser() user: AuthenticatedUser,
 	): Promise<Onboarding> {
 		assertSelfOrStaff(user, userId);
+		await assertTrainerCanManageClient(user, userId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.onboardingService.updateStep(userId, 3, trainingPreferences);
 	}
 
@@ -216,11 +242,14 @@ export class OnboardingController {
 			},
 		},
 	})
-	assignPlan(
+	async assignPlan(
 		@Param("userId") userId: string,
 		@CurrentUser() user: AuthenticatedUser,
 	) {
 		assertSelfOrStaff(user, userId);
+		await assertTrainerCanManageClient(user, userId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.onboardingService.assignPlanBasedOnOnboarding(userId);
 	}
 
@@ -271,7 +300,13 @@ export class OnboardingController {
 		description: "The onboarding record has been successfully deleted",
 		type: Onboarding,
 	})
-	remove(@Param("userId") userId: string): Promise<Onboarding> {
+	async remove(
+		@Param("userId") userId: string,
+		@CurrentUser() user: AuthenticatedUser,
+	): Promise<Onboarding> {
+		await assertTrainerCanManageClient(user, userId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.onboardingService.remove(userId);
 	}
 }

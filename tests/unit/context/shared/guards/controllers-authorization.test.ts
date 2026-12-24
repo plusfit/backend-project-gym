@@ -543,92 +543,110 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 		).resolves.toEqual({ availableDays: 5 });
 	});
 
-	it("OnboardingController enforces ownership for User and allows Trainer/Admin", () => {
+	it("OnboardingController enforces ownership for User and allows Trainer/Admin", async () => {
 		const onboardingService = {
-			create: vi.fn(),
-			findByUserId: vi.fn(),
-			update: vi.fn(),
-			updateStep: vi.fn(),
-			assignPlanBasedOnOnboarding: vi.fn(),
+			create: vi.fn().mockResolvedValue({}),
+			findByUserId: vi.fn().mockResolvedValue({}),
+			update: vi.fn().mockResolvedValue({}),
+			updateStep: vi.fn().mockResolvedValue({}),
+			assignPlanBasedOnOnboarding: vi.fn().mockResolvedValue({}),
 		};
-		const controller = new OnboardingController(onboardingService as never);
+		const clientsService = {
+			findOne: vi.fn().mockResolvedValue({ _id: "user-b", role: Role.User }),
+		};
+		const controller = new OnboardingController(
+			onboardingService as never,
+			clientsService as never,
+		);
 
-		expect(() =>
+		await expect(
 			controller.create({ userId: "user-b", step: 1 } as never, userA),
-		).toThrow(ForbiddenException);
+		).rejects.toThrow(ForbiddenException);
 		expect(() => controller.findOne("user-b", userA)).toThrow(ForbiddenException);
-		expect(() => controller.update("user-b", {} as never, userA)).toThrow(
-			ForbiddenException,
-		);
-		expect(() => controller.updateStep1("user-b", {} as never, userA)).toThrow(
-			ForbiddenException,
-		);
-		expect(() => controller.updateStep2("user-b", {} as never, userA)).toThrow(
-			ForbiddenException,
-		);
-		expect(() => controller.updateStep3("user-b", {} as never, userA)).toThrow(
-			ForbiddenException,
-		);
-		expect(() => controller.assignPlan("user-b", userA)).toThrow(
+		await expect(
+			controller.update("user-b", {} as never, userA),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.updateStep1("user-b", {} as never, userA),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.updateStep2("user-b", {} as never, userA),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.updateStep3("user-b", {} as never, userA),
+		).rejects.toThrow(ForbiddenException);
+		await expect(controller.assignPlan("user-b", userA)).rejects.toThrow(
 			ForbiddenException,
 		);
 
-		expect(() => controller.updateStep1("user-a", {} as never, userA)).not.toThrow();
-		expect(() => controller.updateStep1("user-b", {} as never, trainer)).not.toThrow();
-		expect(() => controller.updateStep1("user-b", {} as never, admin)).not.toThrow();
+		await expect(
+			controller.updateStep1("user-a", {} as never, userA),
+		).resolves.toBeDefined();
+		await expect(
+			controller.updateStep1("user-b", {} as never, trainer),
+		).resolves.toBeDefined();
+		await expect(
+			controller.updateStep1("user-b", {} as never, admin),
+		).resolves.toBeDefined();
 	});
 
-	it("SchedulesController enforces ownership for User and allows Trainer/Admin staff actions", () => {
+	it("SchedulesController enforces ownership for User and allows Trainer/Admin staff actions", async () => {
 		const schedulesService = {
-			assignClientToSchedule: vi.fn(),
-			deleteClientFromSchedule: vi.fn(),
-			getUserScheduleDays: vi.fn(),
+			assignClientToSchedule: vi.fn().mockResolvedValue({}),
+			deleteClientFromSchedule: vi.fn().mockResolvedValue({}),
+			getUserScheduleDays: vi.fn().mockResolvedValue({}),
 		};
-		const controller = new SchedulesController(schedulesService as never);
+		const clientsService = {
+			findOne: vi.fn().mockResolvedValue({ _id: "user-b", role: Role.User }),
+		};
+		const controller = new SchedulesController(
+			schedulesService as never,
+			clientsService as never,
+		);
 
-		expect(() =>
+		await expect(
 			controller.assignClientToSchedule("sched-1", { clients: ["user-b"] }, userA),
-		).toThrow(ForbiddenException);
-		expect(() =>
+		).rejects.toThrow(ForbiddenException);
+		await expect(
 			controller.assignClientToSchedule(
 				"sched-1",
 				{ clients: ["user-a", "user-b"] },
 				userA,
 			),
-		).toThrow(ForbiddenException);
-		expect(() =>
+		).rejects.toThrow(ForbiddenException);
+		await expect(
 			controller.assignClientToSchedule("sched-1", { clients: ["user-a"] }, userA),
-		).not.toThrow();
-		expect(() =>
+		).resolves.toBeDefined();
+		await expect(
 			controller.assignClientToSchedule(
 				"sched-1",
 				{ clients: ["user-a", "user-b"] },
 				trainer,
 			),
-		).not.toThrow();
-		expect(() =>
+		).resolves.toBeDefined();
+		await expect(
 			controller.assignClientToSchedule(
 				"sched-1",
 				{ clients: ["user-a", "user-b"] },
 				admin,
 			),
-		).not.toThrow();
+		).resolves.toBeDefined();
 
-		expect(() =>
+		await expect(
 			controller.deleteClientFromSchedule("sched-1", "user-b", userA),
-		).toThrow(ForbiddenException);
-		expect(() =>
+		).rejects.toThrow(ForbiddenException);
+		await expect(
 			controller.deleteClientFromSchedule("sched-1", "user-a", userA),
-		).not.toThrow();
+		).resolves.toBeDefined();
 		expect(schedulesService.deleteClientFromSchedule).toHaveBeenCalledWith(
 			"sched-1",
 			"user-a",
 			true,
 		);
 
-		expect(() =>
+		await expect(
 			controller.deleteClientFromSchedule("sched-1", "user-b", trainer),
-		).not.toThrow();
+		).resolves.toBeDefined();
 		expect(schedulesService.deleteClientFromSchedule).toHaveBeenLastCalledWith(
 			"sched-1",
 			"user-b",
@@ -650,7 +668,13 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 				.mockResolvedValue({ success: true, message: "ok" }),
 			findExchangesByClientId: vi.fn().mockResolvedValue([]),
 		};
-		const controller = new RewardsController(rewardsService as never);
+		const clientsService = {
+			findOne: vi.fn().mockResolvedValue({ _id: "user-b", role: Role.User }),
+		};
+		const controller = new RewardsController(
+			rewardsService as never,
+			clientsService as never,
+		);
 
 		await expect(
 			controller.realizarExchange(
@@ -695,5 +719,225 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 		expect(() => controller.findByUserId("user-a", userA)).not.toThrow();
 		expect(() => controller.findByUserId("user-b", trainer)).not.toThrow();
 		expect(() => controller.findByUserId("user-b", admin)).not.toThrow();
+	});
+
+	it("Blocks Trainer from modifying Admin or another Trainer across ALL other client-mutating controllers while allowing self, User, and Admin", async () => {
+		const clientsById: Record<string, { _id: string; role: string; routineId?: string }> = {
+			"user-a": { _id: "user-a", role: Role.User },
+			"trainer-1": { _id: "trainer-1", role: Role.Trainer },
+			"trainer-2": { _id: "trainer-2", role: Role.Trainer },
+			"admin-target": { _id: "admin-target", role: Role.Admin },
+		};
+		const clientsService = {
+			findOne: vi.fn().mockImplementation(async (id: string) => clientsById[id] ?? null),
+			addAvailableDays: vi.fn().mockResolvedValue({ _id: "user-a" }),
+			updateAvailableDays: vi.fn().mockResolvedValue({ _id: "user-a" }),
+			assignRoutineToClient: vi.fn().mockResolvedValue({ _id: "user-a" }),
+			update: vi.fn().mockResolvedValue({ _id: "user-a" }),
+		};
+
+		// 1. AvailableDaysController
+		const dailyDecrement = { manualDecrement: vi.fn().mockResolvedValue({ processed: 1 }) };
+		const yearlyReset = { manualReset: vi.fn().mockResolvedValue({ processed: 1 }) };
+		const availableDaysCtrl = new AvailableDaysController(
+			dailyDecrement as never,
+			yearlyReset as never,
+			clientsService as never,
+		);
+		for (const target of ["admin-target", "trainer-2"]) {
+			await expect(
+				(availableDaysCtrl.addAvailableDays as any)(target, { daysToAdd: 5 }, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				(availableDaysCtrl.updateAvailableDays as any)(target, { availableDays: 5 }, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				(availableDaysCtrl.manualDecrementClient as any)(target, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				(availableDaysCtrl.manualPointsResetClient as any)(target, trainer),
+			).rejects.toThrow(ForbiddenException);
+		}
+		await expect(
+			(availableDaysCtrl.addAvailableDays as any)("user-a", { daysToAdd: 5 }, trainer),
+		).resolves.toBeDefined();
+		await expect(
+			(availableDaysCtrl.addAvailableDays as any)("trainer-1", { daysToAdd: 5 }, trainer),
+		).resolves.toBeDefined();
+		await expect(
+			(availableDaysCtrl.addAvailableDays as any)("admin-target", { daysToAdd: 5 }, admin),
+		).resolves.toBeDefined();
+
+		// 2. OnboardingController
+		const onboardingService = {
+			create: vi.fn().mockResolvedValue({}),
+			update: vi.fn().mockResolvedValue({}),
+			updateStep: vi.fn().mockResolvedValue({}),
+			assignPlanBasedOnOnboarding: vi.fn().mockResolvedValue({}),
+			remove: vi.fn().mockResolvedValue({}),
+		};
+		const onboardingCtrl = new OnboardingController(
+			onboardingService as never,
+			clientsService as never,
+		);
+		for (const target of ["admin-target", "trainer-2"]) {
+			await expect(
+				onboardingCtrl.create({ userId: target, step: 1 } as never, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				onboardingCtrl.update(target, {} as never, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				onboardingCtrl.updateStep1(target, {} as never, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				onboardingCtrl.updateStep2(target, {} as never, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				onboardingCtrl.updateStep3(target, {} as never, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				onboardingCtrl.assignPlan(target, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				(onboardingCtrl.remove as any)(target, trainer),
+			).rejects.toThrow(ForbiddenException);
+		}
+		await expect(
+			onboardingCtrl.updateStep1("user-a", {} as never, trainer),
+		).resolves.toBeDefined();
+		await expect(
+			onboardingCtrl.updateStep1("trainer-1", {} as never, trainer),
+		).resolves.toBeDefined();
+		await expect(
+			onboardingCtrl.updateStep1("admin-target", {} as never, admin),
+		).resolves.toBeDefined();
+
+		// 3. PlansController.assignPlanToUser
+		const plansService = {
+			findOne: vi.fn().mockResolvedValue({ _id: "plan-1", defaultRoutine: "r-1" }),
+			assignPlanToClient: vi.fn().mockResolvedValue(true),
+		};
+		const plansCtrl = new PlansController(plansService as never, clientsService as never);
+		for (const target of ["admin-target", "trainer-2"]) {
+			await expect(
+				(plansCtrl.assignPlanToUser as any)("plan-1", target, trainer),
+			).rejects.toThrow(ForbiddenException);
+		}
+		await expect(
+			(plansCtrl.assignPlanToUser as any)("plan-1", "user-a", trainer),
+		).resolves.toBeDefined();
+		await expect(
+			(plansCtrl.assignPlanToUser as any)("plan-1", "admin-target", admin),
+		).resolves.toBeDefined();
+
+		// 4. RoutinesController (assign + per-client customization on routine and subroutine)
+		const routinesService = {
+			updateRoutine: vi.fn().mockResolvedValue({ _id: "r-1" }),
+		};
+		const subRoutinesService = {
+			updateSubRoutine: vi.fn().mockResolvedValue({ _id: "sr-1" }),
+		};
+		const routinesCtrl = new RoutinesController(
+			subRoutinesService as never,
+			routinesService as never,
+			clientsService as never,
+		);
+		for (const target of ["admin-target", "trainer-2"]) {
+			await expect(
+				(routinesCtrl.assignRoutineToClient as any)("r-1", target, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				(routinesCtrl.update as any)("r-1", {}, { clientId: target }, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				(routinesCtrl.updateSubRoutine as any)("sr-1", {}, target, trainer),
+			).rejects.toThrow(ForbiddenException);
+		}
+		await expect(
+			(routinesCtrl.assignRoutineToClient as any)("r-1", "user-a", trainer),
+		).resolves.toBeDefined();
+		await expect(
+			(routinesCtrl.update as any)("r-1", {}, { clientId: "trainer-1" }, trainer),
+		).resolves.toBeDefined();
+		await expect(
+			(routinesCtrl.update as any)("r-1", {}, { clientId: "admin-target" }, admin),
+		).resolves.toBeDefined();
+
+		// 5. SchedulesController (create, update, assignClient, deleteClient, deleteAll)
+		const schedulesService = {
+			createSchedule: vi.fn().mockResolvedValue({}),
+			getSchedule: vi.fn().mockResolvedValue({ _id: "s-1", clients: ["admin-target"] }),
+			updateSchedule: vi.fn().mockResolvedValue({}),
+			assignClientToSchedule: vi.fn().mockResolvedValue({}),
+			deleteClientFromSchedule: vi.fn().mockResolvedValue({}),
+			deleteAllClientSchedules: vi.fn().mockResolvedValue({}),
+		};
+		const schedulesCtrl = new SchedulesController(
+			schedulesService as never,
+			clientsService as never,
+		);
+		for (const target of ["admin-target", "trainer-2"]) {
+			await expect(
+				(schedulesCtrl.create as any)({ clients: [target] }, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				schedulesCtrl.assignClientToSchedule("s-1", { clients: [target] }, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				schedulesCtrl.deleteClientFromSchedule("s-1", target, trainer),
+			).rejects.toThrow(ForbiddenException);
+			await expect(
+				(schedulesCtrl.removeAllClientSchedules as any)(target, trainer),
+			).rejects.toThrow(ForbiddenException);
+		}
+		// PATCH /schedules/:id: removing existing admin-target or adding trainer-2 is forbidden for Trainer
+		await expect(
+			(schedulesCtrl.update as any)("s-1", { clients: [] }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			(schedulesCtrl.update as any)(
+				"s-1",
+				{ clients: ["admin-target", "trainer-2"] },
+				trainer,
+			),
+		).rejects.toThrow(ForbiddenException);
+		// Keeping existing admin-target untouched while adding user-a succeeds
+		await expect(
+			(schedulesCtrl.update as any)(
+				"s-1",
+				{ clients: ["admin-target", "user-a"] },
+				trainer,
+			),
+		).resolves.toBeDefined();
+		await expect(
+			schedulesCtrl.assignClientToSchedule("s-1", { clients: ["trainer-1"] }, trainer),
+		).resolves.toBeDefined();
+		await expect(
+			schedulesCtrl.assignClientToSchedule("s-1", { clients: ["admin-target"] }, admin),
+		).resolves.toBeDefined();
+
+		// 6. RewardsController.realizarExchange
+		const rewardsService = {
+			performExchange: vi.fn().mockResolvedValue({ success: true, message: "ok" }),
+		};
+		const rewardsCtrl = new RewardsController(
+			rewardsService as never,
+			clientsService as never,
+		);
+		for (const target of ["admin-target", "trainer-2"]) {
+			await expect(
+				rewardsCtrl.realizarExchange({ rewardId: "rw-1", clientId: target }, trainer),
+			).rejects.toThrow(ForbiddenException);
+		}
+		await expect(
+			rewardsCtrl.realizarExchange({ rewardId: "rw-1", clientId: "user-a" }, trainer),
+		).resolves.toMatchObject({ success: true });
+		await expect(
+			rewardsCtrl.realizarExchange({ rewardId: "rw-1", clientId: "trainer-1" }, trainer),
+		).resolves.toMatchObject({ success: true });
+		await expect(
+			rewardsCtrl.realizarExchange({ rewardId: "rw-1", clientId: "admin-target" }, admin),
+		).resolves.toMatchObject({ success: true });
 	});
 });

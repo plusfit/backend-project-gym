@@ -5,6 +5,7 @@ import { Role } from '@/src/context/shared/constants/roles.constant';
 import { CurrentUser } from '@/src/context/shared/guards/roles/current-user.decorator';
 import {
 	assertSelfOrStaff,
+	assertTrainerCanManageClient,
 	AuthenticatedUser,
 } from '@/src/context/shared/guards/roles/ownership.utils';
 import { Roles } from '@/src/context/shared/guards/roles/roles.decorator';
@@ -36,8 +37,12 @@ export class AvailableDaysController {
 	@ApiBody({ type: AddAvailableDaysDto })
 	async addAvailableDays(
 		@Param('clientId') clientId: string,
-		@Body() addDto: AddAvailableDaysDto
+		@Body() addDto: AddAvailableDaysDto,
+		@CurrentUser() user: AuthenticatedUser,
 	) {
+		await assertTrainerCanManageClient(user, clientId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.clientsService.addAvailableDays(clientId, addDto.daysToAdd);
 	}
 
@@ -66,8 +71,12 @@ export class AvailableDaysController {
 	@ApiBody({ type: UpdateAvailableDaysDto })
 	async updateAvailableDays(
 		@Param('clientId') clientId: string,
-		@Body() updateDto: UpdateAvailableDaysDto
+		@Body() updateDto: UpdateAvailableDaysDto,
+		@CurrentUser() user: AuthenticatedUser,
 	) {
+		await assertTrainerCanManageClient(user, clientId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.clientsService.updateAvailableDays(clientId, updateDto.availableDays);
 	}
 
@@ -99,7 +108,13 @@ export class AvailableDaysController {
 		description: 'Manually resets available points to 0 for a specific client.'
 	})
 	@ApiParam({ name: 'clientId', description: 'Client ID to reset points' })
-	async manualPointsResetClient(@Param('clientId') clientId: string) {
+	async manualPointsResetClient(
+		@Param('clientId') clientId: string,
+		@CurrentUser() user: AuthenticatedUser,
+	) {
+		await assertTrainerCanManageClient(user, clientId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.yearlyPointsResetService.manualReset(clientId);
 	}
 
@@ -120,7 +135,13 @@ export class AvailableDaysController {
 		description: 'Manually decrements available days for a specific client.'
 	})
 	@ApiParam({ name: 'clientId', description: 'Client ID to decrement' })
-	async manualDecrementClient(@Param('clientId') clientId: string) {
+	async manualDecrementClient(
+		@Param('clientId') clientId: string,
+		@CurrentUser() user: AuthenticatedUser,
+	) {
+		await assertTrainerCanManageClient(user, clientId, this.clientsService, {
+			allowSelf: true,
+		});
 		return this.dailyDecrementService.manualDecrement(clientId);
 	}
 }

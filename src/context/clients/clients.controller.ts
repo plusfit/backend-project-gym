@@ -21,8 +21,8 @@ import { EClientRole } from "@/src/context/shared/enums/clients-role.enum";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import {
   assertSelfOrStaff,
+  assertTrainerCanManageClient,
   AuthenticatedUser,
-  getAuthenticatedUserId,
   isStaffRole,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -39,41 +39,6 @@ import { ClientFilters } from "./interfaces/clients.interface";
 @Controller("clients")
 export class ClientsController {
   constructor(private readonly clientsService: ClientsService) { }
-
-  private async assertTrainerCanManageTarget(
-    user: AuthenticatedUser | undefined,
-    targetId: string,
-    options: { allowSelf: boolean; message?: string },
-  ): Promise<{ role?: string } | null> {
-    if (user?.role === Role.Admin) {
-      return null;
-    }
-
-    const isSelf = getAuthenticatedUserId(user) === String(targetId);
-    if (!options.allowSelf && isSelf) {
-      throw new ForbiddenException(
-        options.message ??
-          "No tienes permiso para realizar esta acción sobre tu propia cuenta",
-      );
-    }
-
-    const targetClient = await this.clientsService.findOne(targetId);
-    if (targetClient?.role === Role.Admin) {
-      throw new ForbiddenException(
-        options.message ??
-          "No tienes permiso para acceder o modificar cuentas de administrador",
-      );
-    }
-
-    if (targetClient?.role === Role.Trainer && (!options.allowSelf || !isSelf)) {
-      throw new ForbiddenException(
-        options.message ??
-          "No tienes permiso para acceder o modificar cuentas de otros entrenadores",
-      );
-    }
-
-    return targetClient;
-  }
 
   @Get("export/csv")
   @ApiOperation({ summary: "Export clients to CSV" })
@@ -171,9 +136,9 @@ export class ClientsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     assertSelfOrStaff(user, id);
-    if (user?.role === Role.Trainer) {
-      await this.assertTrainerCanManageTarget(user, id, { allowSelf: true });
-    }
+    await assertTrainerCanManageClient(user, id, this.clientsService, {
+      allowSelf: true,
+    });
     const isValid = await this.clientsService.validateClientPassword(id, validatePasswordDto.password);
     return { isValid };
   }
@@ -191,9 +156,9 @@ export class ClientsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     assertSelfOrStaff(user, id, "Solo puedes actualizar tu propia imagen de perfil");
-    if (user?.role === Role.Trainer) {
-      await this.assertTrainerCanManageTarget(user, id, { allowSelf: true });
-    }
+    await assertTrainerCanManageClient(user, id, this.clientsService, {
+      allowSelf: true,
+    });
 
     return this.clientsService.updateAvatar(id, updateAvatarDto.avatarUrl);
   }
@@ -244,9 +209,12 @@ export class ClientsController {
         );
       }
     } else if (user?.role !== Role.Admin) {
-      const targetClient = await this.assertTrainerCanManageTarget(user, id, {
-        allowSelf: true,
-      });
+      const targetClient = await assertTrainerCanManageClient(
+        user,
+        id,
+        this.clientsService,
+        { allowSelf: true },
+      );
 
       if (updateClientDto.role !== undefined) {
         const currentRole = targetClient?.role ?? EClientRole.CLIENT;
@@ -269,7 +237,7 @@ export class ClientsController {
     @Body("disabled") disabled: boolean,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    await this.assertTrainerCanManageTarget(user, id, {
+    await assertTrainerCanManageClient(user, id, this.clientsService, {
       allowSelf: false,
       message:
         "No tienes permiso para modificar el estado de esta cuenta",
@@ -284,7 +252,7 @@ export class ClientsController {
     @Param("id") id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    await this.assertTrainerCanManageTarget(user, id, {
+    await assertTrainerCanManageClient(user, id, this.clientsService, {
       allowSelf: false,
       message: "No tienes permiso para eliminar esta cuenta",
     });

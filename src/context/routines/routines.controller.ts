@@ -32,6 +32,11 @@ import { UpdateSubRoutineDto } from "@/src/context/routines/dto/update-sub-routi
 import { RoutinesService } from "@/src/context/routines/services/routines.service";
 import { SubRoutinesService } from "@/src/context/routines/services/sub-routines.service";
 import { Role } from "@/src/context/shared/constants/roles.constant";
+import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
+import {
+	assertTrainerCanManageClient,
+	AuthenticatedUser,
+} from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 import { validateMongoId } from "@/src/context/shared/utils/validateMongoId.validator";
@@ -188,7 +193,16 @@ export class RoutinesController {
 		@Param("id") id: string,
 		@Body() updateRoutineDto: UpdateRoutineDto,
 		@Query() queryParams: UpdateRoutineQueryDto,
+		@CurrentUser() user: AuthenticatedUser,
 	) {
+		if (queryParams?.clientId) {
+			await assertTrainerCanManageClient(
+				user,
+				queryParams.clientId,
+				this.clientService,
+				{ allowSelf: true },
+			);
+		}
 		try {
 			const updatedRoutine = await this.routinesService.updateRoutine(
 				id,
@@ -224,7 +238,11 @@ export class RoutinesController {
 	async assignRoutineToClient(
 		@Param("id") id: string,
 		@Query("clientId") clientId: string,
+		@CurrentUser() user: AuthenticatedUser,
 	) {
+		await assertTrainerCanManageClient(user, clientId, this.clientService, {
+			allowSelf: true,
+		});
 		this.logger.log(
 			`Assigning routine with ID: ${id} to client with ID: ${clientId}`,
 		);
@@ -388,8 +406,14 @@ export class RoutinesController {
 	async updateSubRoutine(
 		@Param("id") id: string,
 		@Body() updateSubRoutineDto: UpdateSubRoutineDto,
-		@Query("clientId") clientId?: string,
+		@Query("clientId") clientId: string | undefined,
+		@CurrentUser() user: AuthenticatedUser,
 	) {
+		if (clientId) {
+			await assertTrainerCanManageClient(user, clientId, this.clientService, {
+				allowSelf: true,
+			});
+		}
 		this.logger.log(`Updating subroutine with ID: ${id}`);
 		try {
 			const updatedRoutine = await this.subRoutinesService.updateSubRoutine(

@@ -8,6 +8,10 @@ export interface AuthenticatedUser {
 	role?: string;
 }
 
+export interface ClientRoleLookup {
+	findOne(id: string): Promise<{ role?: string } | null>;
+}
+
 export function isStaffRole(role: string | undefined): boolean {
 	return role === Role.Admin || role === Role.Trainer;
 }
@@ -35,3 +39,47 @@ export function assertSelfOrStaff(
 }
 
 export const assertSelfOrAdmin = assertSelfOrStaff;
+
+/**
+ * Shared guard helper ensuring a Trainer cannot modify an Admin or another Trainer
+ * through any client-targeted mutating route. When `allowSelf` is false (e.g. disable/delete),
+ * a Trainer is also blocked from acting on their own account.
+ * Admin is unrestricted; User is handled by `assertSelfOrStaff`.
+ */
+export async function assertTrainerCanManageClient(
+	user: AuthenticatedUser | undefined,
+	targetClientId: string,
+	clientsService: ClientRoleLookup,
+	options: { allowSelf?: boolean; message?: string } = {},
+): Promise<{ role?: string } | null> {
+	if (user?.role !== Role.Trainer) {
+		return null;
+	}
+
+	const allowSelf = options.allowSelf ?? true;
+	const isSelf = getAuthenticatedUserId(user) === String(targetClientId);
+
+	if (!allowSelf && isSelf) {
+		throw new ForbiddenException(
+			options.message ??
+				"No tienes permiso para realizar esta acción sobre tu propia cuenta",
+		);
+	}
+
+	const targetClient = await clientsService.findOne(targetClientId);
+	if (targetClient?.role === Role.Admin) {
+		throw new ForbiddenException(
+			options.message ??
+				"No tienes permiso para acceder o modificar cuentas de administrador",
+		);
+	}
+
+	if (targetClient?.role === Role.Trainer && (!allowSelf || !isSelf)) {
+		throw new ForbiddenException(
+			options.message ??
+				"No tienes permiso para acceder o modificar cuentas de otros entrenadores",
+		);
+	}
+
+	return targetClient;
+}

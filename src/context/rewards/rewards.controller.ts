@@ -12,10 +12,12 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
+import { ClientsService } from '@/src/context/clients/clients.service';
 import { Role } from '@/src/context/shared/constants/roles.constant';
 import { CurrentUser } from '@/src/context/shared/guards/roles/current-user.decorator';
 import {
   assertSelfOrStaff,
+  assertTrainerCanManageClient,
   AuthenticatedUser,
   isStaffRole,
 } from '@/src/context/shared/guards/roles/ownership.utils';
@@ -36,6 +38,7 @@ import { RewardsService } from './rewards.service';
 export class RewardsController {
   constructor(
     private readonly rewardsService: RewardsService,
+    private readonly clientsService: ClientsService,
   ) {}
 
   // ========== RUTAS ADMINISTRATIVAS ==========
@@ -159,6 +162,12 @@ export class RewardsController {
       user,
       createExchangeDto.clientId,
       'Solo puedes realizar canjes para tu propia cuenta',
+    );
+    await assertTrainerCanManageClient(
+      user,
+      createExchangeDto.clientId,
+      this.clientsService,
+      { allowSelf: true },
     );
     if (!isStaffRole(user?.role) && createExchangeDto.adminId) {
       throw new ForbiddenException('No tienes permiso para especificar adminId');

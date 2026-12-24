@@ -19,6 +19,7 @@ import { Role } from "@/src/context/shared/constants/roles.constant";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import {
 	assertSelfOrStaff,
+	assertTrainerCanManageClient,
 	AuthenticatedUser,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -171,7 +172,11 @@ export class PlansController {
 	async assignPlanToUser(
 		@Param("planId") planId: string,
 		@Param("userId") userId: string,
+		@CurrentUser() user: AuthenticatedUser,
 	) {
+		await assertTrainerCanManageClient(user, userId, this.clientService, {
+			allowSelf: true,
+		});
 		try {
 			// Validate if plan exists
 			const plan = await this.plansService.findOne(planId);
