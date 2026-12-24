@@ -6,7 +6,7 @@ export class UserInfo extends Document {
 	@Prop({ type: String })
 	name?: string;
 
-	@Prop({ type: String })
+	@Prop({ type: String, select: false })
 	password?: string;
 
 	@Prop({ type: String })
@@ -69,7 +69,7 @@ export class Client extends Document {
 	@Prop({ type: SchemaFactory.createForClass(UserInfo) })
 	userInfo?: UserInfo;
 
-	@Prop({ type: String })
+	@Prop({ type: String, select: false })
 	refreshToken?: string;
 
 	@Prop({ type: String, select: false })
@@ -104,4 +104,21 @@ export class Client extends Document {
 }
 
 export const ClientSchema = SchemaFactory.createForClass(Client);
+
+const stripSensitiveTransform = (
+	_doc: unknown,
+	ret: Record<string, any>,
+) => {
+	delete ret.refreshToken;
+	delete ret.password;
+	delete ret.plainPassword;
+	if (ret.userInfo && typeof ret.userInfo === "object") {
+		delete ret.userInfo.password;
+	}
+	return ret;
+};
+
+ClientSchema.set("toJSON", { transform: stripSensitiveTransform });
+ClientSchema.set("toObject", { transform: stripSensitiveTransform });
+
 export type ClientDocument = Client & Document;

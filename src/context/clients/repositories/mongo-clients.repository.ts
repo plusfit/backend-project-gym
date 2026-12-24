@@ -3,6 +3,7 @@ import { Model } from "mongoose";
 
 import { ClientsRepository } from "@/src/context/clients/repositories/clients.repository";
 import { Client } from "@/src/context/clients/schemas/client.schema";
+import { buildSafeClientUpdate } from "@/src/context/clients/utils/sanitize-client.util";
 
 import { Plan } from "../../plans/schemas/plan.schema";
 import { Routine } from "../../routines/schemas/routine.schema";
@@ -60,8 +61,11 @@ export class MongoClientsRepository implements ClientsRepository {
   }
 
   async updateClient(id: string, client: Client): Promise<Client | null> {
+    const safeUpdate = buildSafeClientUpdate(
+      client as unknown as Record<string, unknown>,
+    );
     return await this.clientModel
-      .findByIdAndUpdate(id, client, { new: true })
+      .findByIdAndUpdate(id, safeUpdate, { new: true })
       .exec();
   }
 
@@ -123,7 +127,10 @@ export class MongoClientsRepository implements ClientsRepository {
   }
 
   async getClientWithPassword(id: string): Promise<Client | null> {
-    return await this.clientModel.findById(id).select("+password +plainPassword").exec();
+    return await this.clientModel
+      .findById(id)
+      .select("+password +plainPassword +userInfo.password")
+      .exec();
   }
 
   async removeClientFirebase(id: string): Promise<void> {

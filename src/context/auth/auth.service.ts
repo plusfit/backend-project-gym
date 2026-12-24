@@ -21,6 +21,7 @@ import { AUTH_REPOSITORY } from "@/src/context/auth/repositories/auth.repository
 import { toTitleCase } from "@/src/context/shared/utils/string.utils";
 
 import { ClientsService } from "../clients/clients.service";
+import { stripSensitiveClientFields } from "../clients/utils/sanitize-client.util";
 import { OnboardingService } from "../onboarding/onboarding.service";
 import {
   AuthErrorResponse,
@@ -57,7 +58,7 @@ export class AuthService {
       // Mark invitation code as used
       await this.consumeInvitationCode(registerDto.invitationCode, result._id.toString());
 
-      return result;
+      return stripSensitiveClientFields(result);
     } catch (error: any) {
       if (error instanceof UnauthorizedException || error.message.includes("invitation code")) {
         throw error;
@@ -367,18 +368,18 @@ export class AuthService {
         (googleAuthDto.name || googleAuthDto.avatarUrl) &&
         !_doc.userInfo?.name
       ) {
-        const userInfo = _doc.userInfo || {};
+        const userInfoUpdate: Record<string, unknown> = {};
 
         if (googleAuthDto.name) {
-          userInfo.name = toTitleCase(googleAuthDto.name);
+          userInfoUpdate.name = toTitleCase(googleAuthDto.name);
         }
 
         if (googleAuthDto.avatarUrl) {
-          userInfo.avatarUrl = googleAuthDto.avatarUrl;
+          userInfoUpdate.avatarUrl = googleAuthDto.avatarUrl;
         }
 
-        // Actualizar el usuario con la información de Google
-        await this.authRepository.updateUserInfo(_doc._id, userInfo);
+        // Actualizar solo los campos provistos sin sobrescribir otros campos de userInfo
+        await this.authRepository.updateUserInfo(_doc._id, userInfoUpdate);
       }
 
       const payload = {

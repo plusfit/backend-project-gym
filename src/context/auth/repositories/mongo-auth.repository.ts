@@ -5,6 +5,7 @@ import { InternalRegisterAuthDto } from "@/src/context/auth/dto/internal-registe
 import { RegisterAuthDto } from "@/src/context/auth/dto/register-auth.dto";
 import { AuthRepository } from "@/src/context/auth/repositories/auth.repository";
 import { Client } from "@/src/context/clients/schemas/client.schema";
+import { buildUserInfoDotSet } from "@/src/context/clients/utils/sanitize-client.util";
 
 export class MongoAuthRepository implements AuthRepository {
 	constructor(
@@ -19,7 +20,7 @@ export class MongoAuthRepository implements AuthRepository {
 	async getRefreshToken(userId: string): Promise<string> {
 		const user = await this.clientModel
 			.findById(userId)
-			.select("refreshToken")
+			.select("+refreshToken")
 			.exec();
 		return user?.refreshToken || "";
 	}
@@ -69,9 +70,10 @@ export class MongoAuthRepository implements AuthRepository {
 
 	async updateUserInfo(userId: string, userInfo: any): Promise<Client> {
 		try {
+			const dotFields = buildUserInfoDotSet(userInfo || {});
 			const updatedClient = await this.clientModel.findByIdAndUpdate(
 				userId,
-				{ $set: { userInfo } },
+				{ $set: dotFields },
 				{ new: true }
 			).exec();
 
