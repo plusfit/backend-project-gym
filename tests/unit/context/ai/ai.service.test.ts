@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MAX_TOOL_ITERATIONS } from "../../../../src/context/ai/ai.constants";
@@ -215,6 +216,144 @@ describe("AiService", () => {
         provider: "gemini",
         error: "rate_limited [RateLimitError:429]",
       });
+    });
+  });
+
+  describe("retry of a provider call", () => {
+    const CODE = "provider_unavailable [InternalServerError:503]";
+    const overloaded = (transient = true) => new AiProviderError(CODE, transient);
+    /** Fails like the provider would, after spending the given time. */
+    const failAfter = (ms: number, error = overloaded()) =>
+      provider.complete.mockImplementationOnce(async () => {
+        advance(ms);
+        throw error;
+      });
+    let waits: number[];
+
+    beforeEach(() => {
+      waits = [];
+      vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms: number) => {
+        waits.push(ms);
+        advance(ms);
+        callback();
+      }) as never);
+    });
+
+    it("repeats a fast transient failure once and stores a single turn", async () => {
+      const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      failAfter(1000);
+
+      const { message, usage } = await service.chat(CLIENT_ID, "mensaje privado");
+
+      expect(message.content).toBe("Hola");
+      expect(usage.used).toBe(1);
+      const [[first], [second]] = provider.complete.mock.calls;
+      expect(second).toEqual({ ...first, timeoutMs: 25_000 - 1000 - 750 });
+      expect(repository.messages.map(({ role }) => role)).toEqual(["user", "assistant"]);
+      expect(repository.messages[1].metrics).toMatchObject({ retriedError: CODE, latencyMs: 1750 });
+      expect(repository.messages[1].metrics).not.toHaveProperty("error");
+      expect(JSON.stringify(message)).not.toContain("retriedError");
+      expect(warn.mock.calls).toEqual([[`Retrying provider call (gemini): ${CODE}`]]);
+    });
+
+    it.each([
+      [0, 500],
+      [0.999, 1000],
+    ])("waits between 0.5 and 1 second (random %d)", async (random, expected) => {
+      vi.spyOn(Math, "random").mockReturnValue(random);
+      failAfter(0);
+      await service.chat(CLIENT_ID, "hola");
+      expect(waits).toEqual([expected]);
+    });
+
+    it("gives up after a second failure and gives the message back", async () => {
+      failAfter(0);
+      failAfter(0, new AiProviderError("connection_failed [APIConnectionError]", true));
+
+      await expect(service.chat(CLIENT_ID, "hola")).rejects.toEqual(status(503));
+
+      expect(provider.complete).toHaveBeenCalledTimes(2);
+      expect((await service.getHistory(CLIENT_ID)).usage.used).toBe(0);
+      expect(repository.messages).toHaveLength(1);
+      expect(repository.messages[0].metrics).toMatchObject({
+        retriedError: CODE,
+        error: "connection_failed [APIConnectionError]",
+      });
+    });
+
+    it("retries once per turn, not once per call", async () => {
+      failAfter(0);
+      provider.complete.mockResolvedValueOnce(toolCall("get_my_routine"));
+      failAfter(0);
+
+      await expect(service.chat(CLIENT_ID, "hola")).rejects.toEqual(status(503));
+
+      expect(provider.complete).toHaveBeenCalledTimes(3);
+      expect(waits).toHaveLength(1);
+    });
+
+    it("does not repeat a tool", async () => {
+      provider.complete.mockResolvedValueOnce(toolCall("get_my_routine"));
+      failAfter(0);
+
+      await service.chat(CLIENT_ID, "mi rutina");
+
+      expect(provider.complete).toHaveBeenCalledTimes(3);
+      expect(provider.complete.mock.calls[2][0].messages).toEqual(provider.complete.mock.calls[1][0].messages);
+      expect(context.clientRepository.getClientById).toHaveBeenCalledTimes(1);
+      expect(repository.messages[1].metrics?.toolsCalled).toEqual(["get_my_routine"]);
+    });
+
+    it("creates one proposal", async () => {
+      failAfter(0);
+      const pendingAction = await getProposal();
+
+      expect(pendingAction.status).toBe("pending");
+      expect(repository.actions).toHaveLength(1);
+      expect(repository.messages).toHaveLength(2);
+    });
+
+    it("does not retry other failures", async () => {
+      failAfter(0, overloaded(false));
+      await expect(service.chat(CLIENT_ID, "hola")).rejects.toEqual(status(503));
+
+      failAfter(0, new Error("bug") as never);
+      await expect(service.chat(CLIENT_ID, "hola")).rejects.toEqual(status(503));
+
+      expect(provider.complete).toHaveBeenCalledTimes(2);
+      expect(waits).toEqual([]);
+      expect(repository.messages[0].metrics).not.toHaveProperty("retriedError");
+    });
+
+    it("does not retry a slow failure", async () => {
+      failAfter(5001);
+      await expect(service.chat(CLIENT_ID, "hola")).rejects.toEqual(status(503));
+      expect(provider.complete).toHaveBeenCalledTimes(1);
+
+      failAfter(5000);
+      await expect(service.chat(CLIENT_ID, "hola")).resolves.toBeDefined();
+    });
+
+    it("does not retry without enough budget left after the wait", async () => {
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      const useBudget = (ms: number) =>
+        provider.complete.mockImplementationOnce(async () => {
+          advance(ms);
+          return toolCall("get_my_routine");
+        });
+
+      // 25 s - 16.501 s - 0.5 s of wait leaves less than 8 s.
+      useBudget(16_501);
+      failAfter(0);
+      await expect(service.chat(CLIENT_ID, "hola")).rejects.toEqual(status(503));
+      expect(provider.complete).toHaveBeenCalledTimes(2);
+      expect(waits).toEqual([]);
+
+      useBudget(16_500);
+      failAfter(0);
+      await service.chat(CLIENT_ID, "hola");
+      expect(provider.complete.mock.calls.at(-1)?.[0].timeoutMs).toBe(8000);
     });
   });
 

@@ -16,6 +16,14 @@ export const MAX_TOOL_CALLS_PER_ITERATION = 6;
  * no maxDuration, so this stays far below Vercel's documented 300 s default.
  */
 export const CHAT_BUDGET_MS = 25_000;
+/**
+ * A failed model call is repeated once per turn, inside the same budget: only when
+ * it failed fast and there is still time for a normal answer after the wait.
+ */
+export const RETRY_FAST_FAILURE_MS = 5000;
+export const RETRY_MIN_WAIT_MS = 500;
+export const RETRY_MAX_WAIT_MS = 1000;
+export const RETRY_MIN_BUDGET_MS = 8000;
 export const MAX_COMPLETION_TOKENS = 1500;
 
 export const ACTION_TTL_MS = 5 * 60 * 1000;

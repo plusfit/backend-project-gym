@@ -36,7 +36,11 @@ export interface AiCompletion {
 
 /** `code` is safe to log and store: it never carries message contents. */
 export class AiProviderError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    /** The same call may work if repeated right away. */
+    readonly transient = false,
+  ) {
     super(`AI provider error: ${code}`);
     this.name = 'AiProviderError';
   }

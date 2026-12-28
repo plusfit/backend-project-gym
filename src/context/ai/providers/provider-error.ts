@@ -1,5 +1,7 @@
 import OpenAI from 'openai';
 
+const TRANSIENT_STATUSES = new Set<number | undefined>([500, 502, 503, 504]);
+
 /**
  * Turns an SDK error into a code that is safe to log and store. Provider messages
  * may echo the conversation or part of the key, so their text is only inspected.
@@ -8,6 +10,14 @@ export function describeProviderError(error: unknown): string {
   const { name, status } = error as { name?: string; status?: number };
   const type = (error as object | null)?.constructor?.name ?? name ?? 'Unknown';
   return `${getReason(error)} [${[type, status].filter(Boolean).join(':')}]`;
+}
+
+/** Rate limits and timeouts are excluded: repeating those calls would make things worse. */
+export function isTransientProviderError(error: unknown): boolean {
+  return (
+    getReason(error) === 'connection_failed' ||
+    (error instanceof OpenAI.APIError && TRANSIENT_STATUSES.has(error.status))
+  );
 }
 
 function getReason(error: unknown): string {

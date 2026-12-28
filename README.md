@@ -109,7 +109,7 @@ docker-compose down
 
 ### 🤖 AI assistant
 
-The `/ai` endpoints use OpenAI or Gemini, chosen with `AI_PROVIDER`. Only the key of the selected provider is needed, and there is no fallback to the other one. With a missing key or an unknown provider the service still boots and only `POST /ai/chat` answers `503`.
+The `/ai` endpoints use OpenAI or Gemini, chosen with `AI_PROVIDER`. Only the key of the selected provider is needed, and there is no fallback to the other one. A fast transient failure (500, 502, 503, 504 or a connection error) is retried once per message, within the same time budget. With a missing key or an unknown provider the service still boots and only `POST /ai/chat` answers `503`.
 
 | Variable                 | Required                | Default             |
 | ------------------------ | ----------------------- | ------------------- |

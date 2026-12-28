@@ -23,6 +23,8 @@ export interface AiTurnMetrics {
   totalTokens: number;
   latencyMs: number;
   toolsCalled: string[];
+  /** Failure that made the turn repeat a model call. Absent when there was no retry. */
+  retriedError?: string;
   error?: string;
 }
 

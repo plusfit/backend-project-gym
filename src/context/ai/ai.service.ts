@@ -21,6 +21,10 @@ import {
   HISTORY_MESSAGES,
   MAX_TOOL_CALLS_PER_ITERATION,
   MAX_TOOL_ITERATIONS,
+  RETRY_FAST_FAILURE_MS,
+  RETRY_MAX_WAIT_MS,
+  RETRY_MIN_BUDGET_MS,
+  RETRY_MIN_WAIT_MS,
   STALE_PROCESSING_MS,
   UNVERIFIED_RESULT_SUMMARY,
 } from './ai.constants';
@@ -34,7 +38,13 @@ import type {
   AiTurnMetrics,
   AiUsageView,
 } from './entities/ai.entity';
-import { AiProvider, AiProviderError, AiProviderMessage } from './providers/ai-provider';
+import {
+  AiCompletion,
+  AiCompletionRequest,
+  AiProvider,
+  AiProviderError,
+  AiProviderMessage,
+} from './providers/ai-provider';
 import { AiRepository } from './repositories/ai.repository';
 import { buildSystemPrompt } from './services/ai-prompt';
 import { AI_TOOLS, AiToolsService } from './services/ai-tools.service';
@@ -225,13 +235,9 @@ export class AiService {
     ];
 
     for (let iteration = 1; iteration <= MAX_TOOL_ITERATIONS; iteration++) {
-      const timeoutMs = deadline - Date.now();
-      if (timeoutMs <= 0) {
-        throw new AiProviderError('BudgetExceeded');
-      }
       // The last call cannot request tools, so the loop always ends with an answer.
       const allowTools = iteration < MAX_TOOL_ITERATIONS;
-      const completion = await this.aiProvider.complete({ messages, tools: AI_TOOLS, allowTools, timeoutMs });
+      const completion = await this.complete({ messages, tools: AI_TOOLS, allowTools }, deadline, metrics);
       metrics.promptTokens += completion.promptTokens;
       metrics.completionTokens += completion.completionTokens;
       metrics.totalTokens += completion.totalTokens;
@@ -256,6 +262,42 @@ export class AiService {
       }
     }
     return { content: EMPTY_ANSWER };
+  }
+
+  /** Repeats only the model call, so a retry cannot run a tool or store anything twice. */
+  private async complete(
+    request: Omit<AiCompletionRequest, 'timeoutMs'>,
+    deadline: number,
+    metrics: AiTurnMetrics,
+  ): Promise<AiCompletion> {
+    const startedAt = Date.now();
+    const timeoutMs = deadline - startedAt;
+    if (timeoutMs <= 0) {
+      throw new AiProviderError('BudgetExceeded');
+    }
+    try {
+      return await this.aiProvider.complete({ ...request, timeoutMs });
+    } catch (error) {
+      const failedAt = Date.now();
+      const waitMs = Math.round(
+        RETRY_MIN_WAIT_MS + Math.random() * (RETRY_MAX_WAIT_MS - RETRY_MIN_WAIT_MS),
+      );
+      const canRetry =
+        error instanceof AiProviderError &&
+        error.transient &&
+        metrics.retriedError === undefined &&
+        failedAt - startedAt <= RETRY_FAST_FAILURE_MS &&
+        deadline - failedAt - waitMs >= RETRY_MIN_BUDGET_MS;
+      if (!canRetry) {
+        throw error;
+      }
+      metrics.retriedError = error.code;
+      this.logger.warn(`Retrying provider call (${metrics.provider}): ${error.code}`);
+      await new Promise(resolve => {
+        setTimeout(resolve, waitMs);
+      });
+      return this.complete(request, deadline, metrics);
+    }
   }
 
   /** Gives the message back and keeps the metrics. Must not hide the original failure. */

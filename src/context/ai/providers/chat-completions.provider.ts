@@ -11,7 +11,7 @@ import {
   AiProviderMessage,
   AiToolCall,
 } from './ai-provider';
-import { describeProviderError } from './provider-error';
+import { describeProviderError, isTransientProviderError } from './provider-error';
 
 type ChatParams = OpenAI.Chat.ChatCompletionCreateParamsNonStreaming;
 type FunctionToolCall = OpenAI.Chat.ChatCompletionMessageFunctionToolCall;
@@ -72,7 +72,7 @@ export abstract class ChatCompletionsProvider extends AiProvider {
         totalTokens: completion.usage?.total_tokens ?? 0,
       };
     } catch (error) {
-      throw new AiProviderError(describeProviderError(error));
+      throw new AiProviderError(describeProviderError(error), isTransientProviderError(error));
     }
   }
 
