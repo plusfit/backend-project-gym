@@ -1,5 +1,5 @@
 import { Logger } from "@nestjs/common";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { AiService } from "../../../../src/context/ai/ai.service";
 import { createAiProvider } from "../../../../src/context/ai/providers/ai-provider.factory";
@@ -8,8 +8,8 @@ import { createConfig } from "./provider-fakes";
 import { CLIENT_ID } from "./schedule-fakes";
 
 describe("createAiProvider", () => {
-  let error: ReturnType<typeof vi.spyOn>;
-  let warn: ReturnType<typeof vi.spyOn>;
+  let error: MockInstance;
+  let warn: MockInstance;
   const fetchMock = vi.fn();
 
   beforeEach(() => {

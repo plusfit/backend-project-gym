@@ -42,7 +42,9 @@ describe("AiController over HTTP", () => {
     await app.getHttpAdapter().getInstance().ready();
   });
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
   afterAll(async () => {
     await app.close();
