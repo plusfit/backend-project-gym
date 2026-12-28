@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { MongoScheduleRepository } from "../../../../src/context/schedules/repositories/mongo-schedule.repository";
 import { SchedulesService } from "../../../../src/context/schedules/schedules.service";
@@ -8,8 +8,8 @@ const SCHEDULE_ID = "64b000000000000000000001";
 
 describe("assignClientToSchedule", () => {
   let schedule: { _id: string; day: string; maxCount: number; clients: string[] };
-  let repository: Record<string, ReturnType<typeof vi.fn>>;
-  let clients: Record<string, ReturnType<typeof vi.fn>>;
+  let repository: Record<string, Mock>;
+  let clients: Record<string, Mock>;
   let service: SchedulesService;
 
   beforeEach(() => {
@@ -44,6 +44,23 @@ describe("assignClientToSchedule", () => {
   it("rejects when another request took the last spot after the checks", async () => {
     repository.assignClientToSchedule.mockResolvedValue(null);
     await expect(assign()).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("restores a slot without available days, keeping every other rule", async () => {
+    clients.getClientAvailableDays.mockResolvedValue({ availableDays: 0 });
+    const restore = () => service.restoreClientToSchedule(SCHEDULE_ID, "b");
+
+    await expect(restore()).resolves.toBe(schedule);
+    expect(repository.assignClientToSchedule).toHaveBeenCalledWith(SCHEDULE_ID, { clients: ["b"] });
+    // The normal path stays closed.
+    await expect(assign()).rejects.toThrow("no tiene días disponibles");
+
+    repository.assignClientToSchedule.mockResolvedValueOnce(null);
+    await expect(restore()).rejects.toThrow("ya no tiene cupo");
+    repository.getSchedulesByUserId.mockResolvedValueOnce([{ day: "Lunes" }]);
+    await expect(restore()).rejects.toThrow("ya tiene un horario asignado");
+    schedule.clients = ["a", "c"];
+    await expect(restore()).rejects.toThrow("capacidad máxima");
   });
 
   it("checks capacity and duplicates inside the update itself", async () => {
