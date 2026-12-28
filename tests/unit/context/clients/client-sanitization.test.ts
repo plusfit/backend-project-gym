@@ -155,6 +155,19 @@ describe("Item 1: Client schema and response sanitization", () => {
 			expectSanitized(result.data[0]);
 		});
 
+		it("GET /clients?role=Trainer filters only by role (plus search) without silently adding disabled or plan filters", async () => {
+			await service.findAll(1, 10, { role: "Trainer" as never });
+			expect(clientRepository.getClients).toHaveBeenLastCalledWith(0, 10, {
+				role: "Trainer",
+			});
+
+			await service.findAll(2, 5, { role: "Trainer" as never, name: "Ana" });
+			expect(clientRepository.getClients).toHaveBeenLastCalledWith(5, 5, {
+				role: "Trainer",
+				$or: [{ "userInfo.name": { $regex: "Ana", $options: "i" } }],
+			});
+		});
+
 		it("POST /clients/list (getListClients) strips sensitive fields", async () => {
 			const result = await service.getListClients(["507f1f77bcf86cd799439011"]);
 			expect(result).toHaveLength(1);
@@ -332,6 +345,26 @@ describe("Item 1: Client schema and response sanitization", () => {
 			expect(token).toBe("stored-refresh-token");
 		});
 
+		it("MongoAuthRepository.getRefreshSession selects +refreshToken and role, returning null when account does not exist", async () => {
+			const exec = vi
+				.fn()
+				.mockResolvedValueOnce({ refreshToken: "stored-refresh-token", role: "Trainer" })
+				.mockResolvedValueOnce(null);
+			const select = vi.fn().mockReturnValue({ exec });
+			const findById = vi.fn().mockReturnValue({ select });
+			const repo = new MongoAuthRepository({ findById } as never);
+
+			const session = await repo.getRefreshSession("507f1f77bcf86cd799439011");
+			expect(select).toHaveBeenCalledWith("+refreshToken role");
+			expect(session).toEqual({
+				refreshToken: "stored-refresh-token",
+				role: "Trainer",
+			});
+
+			const missing = await repo.getRefreshSession("507f1f77bcf86cd799439099");
+			expect(missing).toBeNull();
+		});
+
 		it("MongoAuthRepository.updateUserInfo normalizes userInfo: null before dot-notation $set", async () => {
 			const updateOneExec = vi.fn().mockResolvedValue({ modifiedCount: 1 });
 			const updateOne = vi.fn().mockReturnValue({ exec: updateOneExec });
@@ -375,6 +408,7 @@ describe("Item 1: Client schema and response sanitization", () => {
 				login: vi.fn().mockResolvedValue({ _doc: buildRawClient() }),
 				saveRefreshToken: vi.fn().mockResolvedValue(undefined),
 				getRefreshToken: vi.fn(),
+				getRefreshSession: vi.fn(),
 				updateUserInfo: vi.fn().mockResolvedValue(buildRawClient()),
 				updatePlainPassword: vi.fn().mockResolvedValue(undefined),
 			};
@@ -448,7 +482,10 @@ describe("Item 1: Client schema and response sanitization", () => {
 				loginResult.refreshToken,
 			);
 
-			authRepository.getRefreshToken.mockResolvedValue(loginResult.refreshToken);
+			authRepository.getRefreshSession.mockResolvedValue({
+				refreshToken: loginResult.refreshToken,
+				role: "Admin",
+			});
 
 			const refreshed = (await authService.refreshToken({
 				refreshToken: loginResult.refreshToken,
@@ -461,6 +498,70 @@ describe("Item 1: Client schema and response sanitization", () => {
 				ACCESS_SECRET,
 			) as Record<string, any>;
 			expect(decodedRefreshed.role).toBe("Admin");
+		});
+
+		it("refreshToken re-reads the current role from the database for both issued tokens, keeps other claims unchanged, and rejects deleted accounts with success:false", async () => {
+			const oldUserRefresh = jwt.sign(
+				{
+					_id: "507f1f77bcf86cd799439011",
+					email: "client@plusfit.uy",
+					role: "User",
+					isOnboardingCompleted: true,
+					userInfo: { name: "Ana Perez" },
+				},
+				REFRESH_SECRET,
+				{ expiresIn: "1h" },
+			);
+
+			// Promoted User -> Trainer in DB
+			authRepository.getRefreshSession.mockResolvedValueOnce({
+				refreshToken: oldUserRefresh,
+				role: "Trainer",
+			});
+			const promoted = (await authService.refreshToken({
+				refreshToken: oldUserRefresh,
+			})) as { accessToken: string; refreshToken: string };
+
+			const promotedAccess = jwt.verify(
+				promoted.accessToken,
+				ACCESS_SECRET,
+			) as Record<string, any>;
+			const promotedRefresh = jwt.verify(
+				promoted.refreshToken,
+				REFRESH_SECRET,
+			) as Record<string, any>;
+			expect(promotedAccess.role).toBe("Trainer");
+			expect(promotedRefresh.role).toBe("Trainer");
+			expect(promotedAccess.email).toBe("client@plusfit.uy");
+			expect(promotedAccess.isOnboardingCompleted).toBe(true);
+			expect(promotedAccess.userInfo).toEqual({ name: "Ana Perez" });
+
+			// Demoted Trainer -> User in DB
+			authRepository.getRefreshSession.mockResolvedValueOnce({
+				refreshToken: promoted.refreshToken,
+				role: "User",
+			});
+			const demoted = (await authService.refreshToken({
+				refreshToken: promoted.refreshToken,
+			})) as { accessToken: string; refreshToken: string };
+
+			const demotedAccess = jwt.verify(
+				demoted.accessToken,
+				ACCESS_SECRET,
+			) as Record<string, any>;
+			const demotedRefresh = jwt.verify(
+				demoted.refreshToken,
+				REFRESH_SECRET,
+			) as Record<string, any>;
+			expect(demotedAccess.role).toBe("User");
+			expect(demotedRefresh.role).toBe("User");
+			expect(demotedAccess.email).toBe("client@plusfit.uy");
+
+			// Account deleted -> 201 rejected shape { success: false, error }
+			authRepository.getRefreshSession.mockResolvedValueOnce(null);
+			expect(
+				await authService.refreshToken({ refreshToken: demoted.refreshToken }),
+			).toEqual({ success: false, error: "Token de actualización inválido" });
 		});
 
 		it("refreshToken returns 503 ServiceUnavailableException on database/infrastructure failure while keeping 201 error shape for invalid/expired/mismatched tokens", async () => {
@@ -484,13 +585,16 @@ describe("Item 1: Client schema and response sanitization", () => {
 				await authService.refreshToken({ refreshToken: expiredRefresh }),
 			).toMatchObject({ success: false, error: expect.stringMatching(/expired/i) });
 
-			authRepository.getRefreshToken.mockResolvedValueOnce("different-stored-token");
+			authRepository.getRefreshSession.mockResolvedValueOnce({
+				refreshToken: "different-stored-token",
+				role: "Admin",
+			});
 			expect(
 				await authService.refreshToken({ refreshToken: validRefresh }),
 			).toEqual({ success: false, error: "Token de actualización inválido" });
 
-			// DB disconnected / timeout during getRefreshToken -> 503 ServiceUnavailableException
-			authRepository.getRefreshToken.mockRejectedValueOnce(
+			// DB disconnected / timeout during getRefreshSession -> 503 ServiceUnavailableException
+			authRepository.getRefreshSession.mockRejectedValueOnce(
 				new Error("Client must be connected before running operations"),
 			);
 			await expect(
@@ -498,7 +602,10 @@ describe("Item 1: Client schema and response sanitization", () => {
 			).rejects.toBeInstanceOf(ServiceUnavailableException);
 
 			// DB error during saveRefreshToken -> 503 ServiceUnavailableException
-			authRepository.getRefreshToken.mockResolvedValueOnce(validRefresh);
+			authRepository.getRefreshSession.mockResolvedValueOnce({
+				refreshToken: validRefresh,
+				role: "Admin",
+			});
 			authRepository.saveRefreshToken.mockRejectedValueOnce(
 				new Error("connection timed out"),
 			);

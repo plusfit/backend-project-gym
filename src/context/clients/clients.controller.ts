@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -23,6 +24,7 @@ import {
   assertSelfOrStaff,
   assertTrainerCanManageClient,
   type AuthenticatedUser,
+  getAuthenticatedUserId,
   isStaffRole,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -192,6 +194,13 @@ export class ClientsController {
   ) {
     assertSelfOrStaff(user, id, "Solo puedes actualizar tu propio perfil");
 
+    if (
+      updateClientDto.role !== undefined &&
+      !Object.values(EClientRole).includes(updateClientDto.role)
+    ) {
+      throw new BadRequestException("Rol inválido");
+    }
+
     if (!isStaffRole(user?.role)) {
       const restrictedFields: Array<keyof UpdateClientDto> = [
         "role",
@@ -222,6 +231,15 @@ export class ClientsController {
           throw new ForbiddenException(
             "Solo un administrador puede asignar o cambiar roles",
           );
+        }
+      }
+    } else if (updateClientDto.role !== undefined) {
+      const currentUserId = getAuthenticatedUserId(user);
+      if (currentUserId && currentUserId === String(id)) {
+        const targetClient = await this.clientsService.findOne(id);
+        const currentRole = targetClient?.role ?? user?.role;
+        if (updateClientDto.role !== currentRole) {
+          throw new ForbiddenException("No puedes cambiar tu propio rol");
         }
       }
     }

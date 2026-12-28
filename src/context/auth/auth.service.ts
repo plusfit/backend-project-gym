@@ -284,10 +284,10 @@ export class AuthService {
 
     const userId = decoded._id;
 
-    // obtengo el refresh token almacenado del usuario
-    let storedRefreshToken: string;
+    // obtengo el refresh token almacenado y el rol actual del usuario
+    let session: { refreshToken: string; role?: string } | null;
     try {
-      storedRefreshToken = await this.authRepository.getRefreshToken(userId);
+      session = await this.authRepository.getRefreshSession(userId);
     } catch (error: any) {
       if (error?.name === "CastError") {
         return {
@@ -300,7 +300,7 @@ export class AuthService {
       );
     }
 
-    if (storedRefreshToken !== _refreshToken) {
+    if (!session || session.refreshToken !== _refreshToken) {
       return {
         success: false,
         error: "Token de actualización inválido",
@@ -310,9 +310,13 @@ export class AuthService {
     // elimino los campos exp e iat para que se generen de nuevo a lo que no uso las variables tengo que comentarlas con eslint
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { exp, iat, ...payloadWithoutExp } = decoded;
+    const refreshedPayload = {
+      ...payloadWithoutExp,
+      role: session.role ?? payloadWithoutExp.role,
+    };
 
     // Genero nuevos tokens
-    const newTokens = this.createToken(payloadWithoutExp);
+    const newTokens = this.createToken(refreshedPayload);
 
     // guardo el nuevo refresh token
     try {

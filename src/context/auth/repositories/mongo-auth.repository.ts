@@ -3,7 +3,10 @@ import { Model } from "mongoose";
 
 import { InternalRegisterAuthDto } from "@/src/context/auth/dto/internal-register-auth.dto";
 import { RegisterAuthDto } from "@/src/context/auth/dto/register-auth.dto";
-import { AuthRepository } from "@/src/context/auth/repositories/auth.repository";
+import {
+	AuthRepository,
+	type RefreshSession,
+} from "@/src/context/auth/repositories/auth.repository";
 import { Client } from "@/src/context/clients/schemas/client.schema";
 import {
 	applySafeClientUpdate,
@@ -26,6 +29,20 @@ export class MongoAuthRepository implements AuthRepository {
 			.select("+refreshToken")
 			.exec();
 		return user?.refreshToken || "";
+	}
+
+	async getRefreshSession(userId: string): Promise<RefreshSession | null> {
+		const user = await this.clientModel
+			.findById(userId)
+			.select("+refreshToken role")
+			.exec();
+		if (!user) {
+			return null;
+		}
+		return {
+			refreshToken: user.refreshToken || "",
+			role: user.role,
+		};
 	}
 
 	async register(registerDto: RegisterAuthDto | InternalRegisterAuthDto): Promise<Client> {

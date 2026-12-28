@@ -62,6 +62,7 @@ import { AuthController } from "../../../../../src/context/auth/auth.controller"
 import { CategoriesController } from "../../../../../src/context/categories/categories.controller";
 import { AvailableDaysController } from "../../../../../src/context/clients/available-days.controller";
 import { ClientsController } from "../../../../../src/context/clients/clients.controller";
+import { UpdateClientDto } from "../../../../../src/context/clients/dto/update-client.dto";
 import { ConfigController } from "../../../../../src/context/config/config.controller";
 import { ExercisesController } from "../../../../../src/context/exercises/exercises.controller";
 import { FeedbackController } from "../../../../../src/context/feedback/feedback.controller";
@@ -1141,5 +1142,97 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 		await expect(
 			schedulesCtrl.update("s-2", { clients: [] }, trainer),
 		).resolves.toEqual({ _id: "s-1" });
+	});
+
+	it("PATCH /clients/:id role changes: Admin can switch other accounts between User and Trainer, nobody can change their own role, and invalid roles return 400", async () => {
+		const pipe = new ValidationPipe({
+			whitelist: true,
+			forbidNonWhitelisted: true,
+		});
+
+		for (const invalidRole of ["SuperAdmin", "", null, 123]) {
+			await expect(
+				pipe.transform(
+					{ role: invalidRole },
+					{ type: "body", metatype: UpdateClientDto },
+				),
+			).rejects.toThrow(BadRequestException);
+		}
+		await expect(
+			pipe.transform(
+				{ role: EClientRole.TRAINER },
+				{ type: "body", metatype: UpdateClientDto },
+			),
+		).resolves.toMatchObject({ role: EClientRole.TRAINER });
+		await expect(
+			pipe.transform({}, { type: "body", metatype: UpdateClientDto }),
+		).resolves.toBeDefined();
+
+		const clientsById: Record<string, { _id: string; role: string }> = {
+			"user-a": { _id: "user-a", role: Role.User },
+			"trainer-1": { _id: "trainer-1", role: Role.Trainer },
+			"trainer-2": { _id: "trainer-2", role: Role.Trainer },
+			"admin-1": { _id: "admin-1", role: Role.Admin },
+		};
+		const clientsService = {
+			findOne: vi
+				.fn()
+				.mockImplementation(async (id: string) => clientsById[id] ?? null),
+			update: vi.fn().mockImplementation(async (id: string, dto: Record<string, unknown>) => ({
+				_id: id,
+				...dto,
+			})),
+		};
+		const controller = new ClientsController(clientsService as never);
+
+		// Admin promotes User -> Trainer and demotes Trainer -> User
+		await expect(
+			controller.update("user-a", { role: EClientRole.TRAINER }, admin),
+		).resolves.toMatchObject({ _id: "user-a", role: EClientRole.TRAINER });
+		await expect(
+			controller.update("trainer-2", { role: EClientRole.CLIENT }, admin),
+		).resolves.toMatchObject({ _id: "trainer-2", role: EClientRole.CLIENT });
+
+		// Admin CANNOT change their own role (403), but sending unchanged Admin succeeds
+		await expect(
+			controller.update("admin-1", { role: EClientRole.TRAINER }, admin),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("admin-1", { role: EClientRole.CLIENT }, admin),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update(
+				"admin-1",
+				{ role: EClientRole.ADMIN, userInfo: { name: "Admin Updated" } },
+				admin,
+			),
+		).resolves.toMatchObject({ _id: "admin-1", role: EClientRole.ADMIN });
+
+		// Trainer and User keep getting 403 for any role change
+		await expect(
+			controller.update("user-a", { role: EClientRole.TRAINER }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("trainer-1", { role: EClientRole.CLIENT }, trainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update("user-a", { role: EClientRole.TRAINER }, userA),
+		).rejects.toThrow(ForbiddenException);
+
+		// Direct controller call with unknown role value -> 400
+		await expect(
+			controller.update(
+				"user-a",
+				{ role: "SuperAdmin" as unknown as EClientRole },
+				admin,
+			),
+		).rejects.toThrow(BadRequestException);
+		await expect(
+			controller.update(
+				"user-a",
+				{ role: null as unknown as EClientRole },
+				admin,
+			),
+		).rejects.toThrow(BadRequestException);
 	});
 });
