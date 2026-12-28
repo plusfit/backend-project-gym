@@ -1,10 +1,10 @@
 import {
 	Injectable,
-	NestMiddleware,
+	type NestMiddleware,
 	UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import jwt from "jsonwebtoken";
 
 @Injectable()
@@ -39,6 +39,8 @@ export class AuthMiddleware implements NestMiddleware {
 			if (!decoded) {
 				throw new UnauthorizedException("Token inválido");
 			}
+
+			(req as any).user = decoded;
 
 			next();
 		} catch (e: any) {
