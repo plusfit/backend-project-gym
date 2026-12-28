@@ -14,7 +14,7 @@ import { toTitleCase } from "../shared/utils/string.utils";
 import { CreateOnboardingDto } from "./dto/create-onboarding.dto";
 import { UpdateOnboardingDto } from "./dto/update-onboarding.dto";
 import { OnboardingRepository } from "./repositories/onboarding.repository";
-import { Onboarding, StepData } from "./schemas/onboarding.schema";
+import { Onboarding, type StepData } from "./schemas/onboarding.schema";
 import { PlanRecommendationService } from "./services/plan-recommendation.service";
 
 @Injectable()
@@ -53,7 +53,12 @@ export class OnboardingService {
 
 	async update(userId: string, dto: UpdateOnboardingDto): Promise<Onboarding> {
 		this.ensureUserIdProvided(userId);
-		const onboarding = await this.onboardingRepository.update(userId, dto);
+		const safeDto: UpdateOnboardingDto = {};
+		if (dto.step !== undefined) safeDto.step = dto.step;
+		if (dto.completed !== undefined) safeDto.completed = dto.completed;
+		if (dto.data !== undefined) safeDto.data = dto.data;
+
+		const onboarding = await this.onboardingRepository.update(userId, safeDto);
 		if (!onboarding) {
 			throw new NotFoundException(`Onboarding not found for user ${userId}`);
 		}
