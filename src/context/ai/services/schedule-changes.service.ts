@@ -9,6 +9,7 @@ import { validateMongoId } from '@/src/context/shared/utils/validateMongoId.vali
 
 import { MAX_OPERATIONS_PER_ACTION } from '../ai.constants';
 import type { AiOperation, AiRequestedOperation } from '../entities/ai.entity';
+import { AiRuleError } from './ai-rule.error';
 import { describeSchedule, getAvailableSpots, getWeeklyLimit, normalizeDay } from './schedule.utils';
 
 export interface ScheduleChangeResult {
@@ -38,7 +39,7 @@ export class ScheduleChangesService {
 
   /**
    * Checks every rule against the final state, without changing anything.
-   * Throws BadRequestException with a readable reason.
+   * Throws AiRuleError with a readable reason.
    */
   async validate(clientId: string, requested: AiRequestedOperation[]): Promise<AiOperation[]> {
     const { operations } = await this.plan(clientId, requested);
@@ -81,13 +82,13 @@ export class ScheduleChangesService {
     requested: AiRequestedOperation[],
   ): Promise<{ operations: PlannedOperation[]; enrolledIds: Set<string> }> {
     if (requested.length === 0 || requested.length > MAX_OPERATIONS_PER_ACTION) {
-      throw new BadRequestException('La cantidad de cambios pedidos no es válida.');
+      throw new AiRuleError('La cantidad de cambios pedidos no es válida.');
     }
     if (requested.some(({ scheduleId }) => !validateMongoId(scheduleId))) {
-      throw new BadRequestException('Uno de los horarios no existe.');
+      throw new AiRuleError('Uno de los horarios no existe.');
     }
     if (new Set(requested.map(({ scheduleId }) => scheduleId)).size !== requested.length) {
-      throw new BadRequestException('El mismo horario aparece más de una vez en el pedido.');
+      throw new AiRuleError('El mismo horario aparece más de una vez en el pedido.');
     }
 
     const [client, enrolled, schedules] = await Promise.all([
@@ -96,10 +97,10 @@ export class ScheduleChangesService {
       this.schedulesService.getAllSchedules() as Promise<Schedule[]>,
     ]);
     if (!client) {
-      throw new BadRequestException('No encontramos tu usuario.');
+      throw new AiRuleError('No encontramos tu usuario.');
     }
     if (client.disabled) {
-      throw new BadRequestException('Tu cuenta está deshabilitada. Consultá en recepción.');
+      throw new AiRuleError('Tu cuenta está deshabilitada. Consultá en recepción.');
     }
 
     const schedulesById = new Map(schedules.map(schedule => [String(schedule._id), schedule]));
@@ -110,7 +111,7 @@ export class ScheduleChangesService {
     const operations = requested.map(({ type, scheduleId }): PlannedOperation => {
       const schedule = schedulesById.get(scheduleId);
       if (!schedule) {
-        throw new BadRequestException('Uno de los horarios no existe.');
+        throw new AiRuleError('Uno de los horarios no existe.');
       }
       const label = describeSchedule(schedule);
       if (type === 'unenroll') {
@@ -132,7 +133,7 @@ export class ScheduleChangesService {
 
     if (targets.length > 0) {
       if ((client.availableDays ?? 0) <= 0) {
-        throw new BadRequestException('No tenés días disponibles en tu membresía.');
+        throw new AiRuleError('No tenés días disponibles en tu membresía.');
       }
       this.assertOneSlotPerDay(targets, [...finalState.values()]);
       await this.assertWeeklyLimit(client.planId, finalState.size);
@@ -143,14 +144,14 @@ export class ScheduleChangesService {
 
   private assertCanUnenroll(schedule: Schedule, label: string, isEnrolled: boolean): void {
     if (!isEnrolled) {
-      throw new BadRequestException(`No estás anotado en ${label}.`);
+      throw new AiRuleError(`No estás anotado en ${label}.`);
     }
     const canCancel = this.schedulesService.canCancelAppointment(
       normalizeDay(schedule.day) as EDay,
       Number.parseInt(schedule.startTime, 10),
     );
     if (!canCancel) {
-      throw new BadRequestException(
+      throw new AiRuleError(
         `El límite para cancelar ${label} ya pasó. Podés intentarlo a partir del próximo domingo.`,
       );
     }
@@ -158,13 +159,13 @@ export class ScheduleChangesService {
 
   private assertCanEnroll(schedule: Schedule, label: string, isEnrolled: boolean): void {
     if (isEnrolled) {
-      throw new BadRequestException(`Ya estás anotado en ${label}.`);
+      throw new AiRuleError(`Ya estás anotado en ${label}.`);
     }
     if (schedule.disabled) {
-      throw new BadRequestException(`El horario ${label} está deshabilitado.`);
+      throw new AiRuleError(`El horario ${label} está deshabilitado.`);
     }
     if (getAvailableSpots(schedule) === 0) {
-      throw new BadRequestException(`No quedan cupos en ${label}.`);
+      throw new AiRuleError(`No quedan cupos en ${label}.`);
     }
   }
 
@@ -172,7 +173,7 @@ export class ScheduleChangesService {
     for (const target of targets) {
       const sameDay = finalState.filter(({ day }) => normalizeDay(day) === normalizeDay(target.day));
       if (sameDay.length > 1) {
-        throw new BadRequestException(`Solo podés tener un turno por día y ya tendrías otro el ${target.day}.`);
+        throw new AiRuleError(`Solo podés tener un turno por día y ya tendrías otro el ${target.day}.`);
       }
     }
   }
@@ -180,11 +181,11 @@ export class ScheduleChangesService {
   private async assertWeeklyLimit(planId: string | undefined, finalCount: number): Promise<void> {
     const plan = planId ? await this.planRepository.findOne(planId) : null;
     if (!plan) {
-      throw new BadRequestException('No tenés un plan asignado. Consultá en recepción.');
+      throw new AiRuleError('No tenés un plan asignado. Consultá en recepción.');
     }
     const limit = getWeeklyLimit(plan.days);
     if (finalCount > limit) {
-      throw new BadRequestException(
+      throw new AiRuleError(
         `Tu plan permite hasta ${limit} turnos por semana y quedarías con ${finalCount}.`,
       );
     }
@@ -229,7 +230,7 @@ export class ScheduleChangesService {
         try {
           await (type === 'enroll'
             ? this.schedulesService.deleteClientFromSchedule(scheduleId, clientId, false)
-            : this.schedulesService.assignClientToSchedule(scheduleId, { clients: [clientId] }));
+            : this.schedulesService.restoreClientToSchedule(scheduleId, clientId));
         } catch (error) {
           this.logFailure(`Rollback of ${type} failed for schedule ${scheduleId}`, error);
         }

@@ -1,5 +1,5 @@
 import { Logger } from "@nestjs/common";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { MAX_TOOL_ITERATIONS } from "../../../../src/context/ai/ai.constants";
 import { AiService } from "../../../../src/context/ai/ai.service";
@@ -12,6 +12,7 @@ import {
   createScheduleContext,
   FRIDAY_8,
   MONDAY_8,
+  MONDAY_19,
   OTHER_CLIENT_ID,
 } from "./schedule-fakes";
 
@@ -33,7 +34,7 @@ const status = (code: number) => expect.objectContaining({ status: code });
 describe("AiService", () => {
   let context: ReturnType<typeof createScheduleContext>;
   let repository: InMemoryAiRepository;
-  let provider: { name: string; model: string; isConfigured: ReturnType<typeof vi.fn>; complete: ReturnType<typeof vi.fn> };
+  let provider: { name: string; model: string; isConfigured: Mock; complete: Mock };
   let env: Record<string, string>;
   let service: AiService;
 
@@ -219,6 +220,172 @@ describe("AiService", () => {
     });
   });
 
+  describe("several proposals in one turn", () => {
+    const enroll = (scheduleId: string) => ({ type: "enroll", scheduleId });
+    const unenroll = (scheduleId: string) => ({ type: "unenroll", scheduleId });
+    /** One model response with one propose_schedule_changes call per argument. */
+    const respondWith = (...calls: object[][]) =>
+      provider.complete.mockResolvedValueOnce({
+        ...text(""),
+        toolCalls: calls.map((operations, index) => ({
+          id: `call_${index}`,
+          name: "propose_schedule_changes",
+          arguments: JSON.stringify({ operations }),
+        })),
+      });
+    const chat = async () => {
+      const { message } = await service.chat(CLIENT_ID, "cambiame los turnos");
+      return {
+        content: message.content,
+        changes: message.pendingAction?.operations.map(({ type, scheduleId }) => ({ type, scheduleId })),
+      };
+    };
+    const toolOutputs = (call: number) =>
+      provider.complete.mock.calls[call][0].messages
+        .filter(({ role }: { role: string }) => role === "tool")
+        .map(({ content }: { content: string }) => JSON.parse(content));
+
+    beforeEach(() => {
+      context.repository.get(MONDAY_8).clients = [CLIENT_ID];
+    });
+
+    it("joins a swap split in two calls, in any order", async () => {
+      respondWith([enroll(MONDAY_19)], [unenroll(MONDAY_8)]);
+      expect((await chat()).changes).toEqual([enroll(MONDAY_19), unenroll(MONDAY_8)]);
+
+      respondWith([unenroll(MONDAY_8)], [enroll(MONDAY_19)]);
+      const { message } = await service.chat(CLIENT_ID, "otra vez");
+      await service.confirmAction(CLIENT_ID, message.pendingAction!.id);
+      expect(context.repository.get(MONDAY_8).clients).toEqual([]);
+      expect(context.repository.get(MONDAY_19).clients).toEqual([CLIENT_ID]);
+    });
+
+    it("keeps every enrolment requested in separate calls", async () => {
+      context.repository.get(MONDAY_8).clients = [];
+      respondWith([enroll(MONDAY_8)], [enroll(FRIDAY_8)]);
+      expect((await chat()).changes).toEqual([enroll(MONDAY_8), enroll(FRIDAY_8)]);
+    });
+
+    it("counts the calls above the limit per response", async () => {
+      context.repository.get(MONDAY_8).clients = [];
+      respondWith(...Array.from({ length: 6 }, () => [enroll(MONDAY_8)]), [enroll(FRIDAY_8)]);
+      expect((await chat()).changes).toEqual([enroll(MONDAY_8), enroll(FRIDAY_8)]);
+    });
+
+    it("rejects all of them when one is not possible", async () => {
+      context.repository.get(FRIDAY_8).clients = ["a", "b"];
+      respondWith([unenroll(MONDAY_8)], [enroll(FRIDAY_8)]);
+      provider.complete.mockResolvedValueOnce(text("El viernes está completo"));
+
+      expect(await chat()).toEqual({ content: "El viernes está completo", changes: undefined });
+
+      const outputs = toolOutputs(1);
+      expect(outputs).toHaveLength(2);
+      for (const output of outputs) expect(output).toMatchObject({ ok: false });
+      expect(repository.actions).toEqual([]);
+    });
+
+    it("rejects all of them when one is malformed", async () => {
+      respondWith([unenroll(MONDAY_8)], [{ type: "move" }]);
+      expect((await chat()).changes).toBeUndefined();
+    });
+
+    it.each([
+      ["another call", [[unenroll(MONDAY_8)], [{ type: "move" }]]],
+      ["the same call", [[unenroll(MONDAY_8), { type: "enroll" }]]],
+    ])("does not accept the valid part alone after a malformed change in %s", async (_name, calls) => {
+      respondWith(...calls);
+      respondWith([unenroll(MONDAY_8)]);
+      expect((await chat()).changes).toBeUndefined();
+
+      respondWith(...calls);
+      respondWith([unenroll(MONDAY_8), enroll(MONDAY_19)]);
+      expect((await chat()).changes).toHaveLength(2);
+    });
+
+    it("joins proposals made one after the other", async () => {
+      respondWith([unenroll(MONDAY_8)]);
+      respondWith([enroll(MONDAY_19)]);
+      expect((await chat()).changes).toEqual([unenroll(MONDAY_8), enroll(MONDAY_19)]);
+    });
+
+    it("accepts the full list sent again", async () => {
+      respondWith([unenroll(MONDAY_8)]);
+      respondWith([unenroll(MONDAY_8), enroll(MONDAY_19)]);
+      expect((await chat()).changes).toEqual([unenroll(MONDAY_8), enroll(MONDAY_19)]);
+    });
+
+    it("drops the first part when the second is not possible", async () => {
+      context.repository.get(MONDAY_19).clients = ["a", "b"];
+      respondWith([unenroll(MONDAY_8)]);
+      respondWith([enroll(MONDAY_19)]);
+      provider.complete.mockResolvedValueOnce(text("No hay lugar"));
+      expect(await chat()).toEqual({ content: "No hay lugar", changes: undefined });
+    });
+
+    it("does not accept only a part of a rejected proposal", async () => {
+      respondWith([enroll(MONDAY_19)]);
+      respondWith([unenroll(MONDAY_8)]);
+      expect((await chat()).changes).toBeUndefined();
+      expect(toolOutputs(2).at(-1).error).toContain("incluía más cambios");
+    });
+
+    it("accepts a corrected proposal that keeps every change", async () => {
+      respondWith([enroll(MONDAY_19)]);
+      respondWith([enroll(MONDAY_19), unenroll(MONDAY_8)]);
+      expect((await chat()).changes).toEqual([enroll(MONDAY_19), unenroll(MONDAY_8)]);
+
+      respondWith([enroll("64b0000000000000000000ff")]);
+      respondWith([enroll(FRIDAY_8)]);
+      expect((await chat()).changes).toEqual([enroll(FRIDAY_8)]);
+    });
+
+    it("offers nothing when the model keeps adding changes until the last call", async () => {
+      provider.complete
+        .mockResolvedValueOnce(toolCall("get_my_routine"))
+        .mockResolvedValueOnce(toolCall("get_my_routine"));
+      respondWith([unenroll(MONDAY_8)]);
+      respondWith([enroll(MONDAY_19)]);
+
+      const { content, changes } = await chat();
+
+      expect(changes).toBeUndefined();
+      expect(content).toContain("todos los cambios juntos");
+      expect(provider.complete).toHaveBeenCalledTimes(MAX_TOOL_ITERATIONS);
+    });
+  });
+
+  describe("new conversation during an answer", () => {
+    const expectNoProposal = async (chat: ReturnType<AiService["chat"]>) => {
+      const { message } = await chat;
+      expect(message.pendingAction).toBeUndefined();
+      expect(message.content).not.toContain("propuesta 💪");
+      expect(repository.actions.filter(action => action.status === "pending")).toEqual([]);
+      for (const { id } of repository.actions) {
+        await expect(service.confirmAction(CLIENT_ID, id)).rejects.toEqual(status(409));
+      }
+      expect((await service.getHistory(CLIENT_ID)).messages).toEqual([]);
+    };
+
+    it("drops the proposal when the reset happens while the model answers", async () => {
+      provider.complete.mockImplementationOnce(async () => {
+        await service.reset(CLIENT_ID);
+        return propose(MONDAY_8);
+      });
+      await expectNoProposal(service.chat(CLIENT_ID, "anotame"));
+    });
+
+    it("drops it when the reset finishes just before the proposal is stored", async () => {
+      const createAction = repository.createAction.bind(repository);
+      vi.spyOn(repository, "createAction").mockImplementationOnce(async (...args) => {
+        await service.reset(CLIENT_ID);
+        return createAction(...args);
+      });
+      provider.complete.mockResolvedValueOnce(propose(MONDAY_8));
+      await expectNoProposal(service.chat(CLIENT_ID, "anotame"));
+    });
+  });
+
   describe("retry of a provider call", () => {
     const CODE = "provider_unavailable [InternalServerError:503]";
     const overloaded = (transient = true) => new AiProviderError(CODE, transient);
@@ -397,6 +564,24 @@ describe("AiService", () => {
   });
 
   describe("confirmAction", () => {
+    it.each(["finishAction", "getEpoch", "saveMessages"] as const)(
+      "returns the real result when %s fails after the change",
+      async method => {
+        const { id } = await getProposal();
+        const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+        vi.spyOn(repository, method).mockRejectedValueOnce(new Error("mongodb://secret"));
+
+        const { action, message } = await service.confirmAction(CLIENT_ID, id);
+
+        expect(action).toMatchObject({ id, status: "confirmed" });
+        expect(message).toMatchObject({ role: "assistant", content: expect.stringContaining("✅ ¡Listo!") });
+        expect(message.id).toBeTruthy();
+        expect(context.repository.get(MONDAY_8).clients).toEqual([CLIENT_ID]);
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(error.mock.calls)).not.toContain("secret");
+      },
+    );
+
     it("executes the change and records the result in the conversation", async () => {
       const { id } = await getProposal();
 

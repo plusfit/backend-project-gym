@@ -178,6 +178,24 @@ describe("ScheduleChangesService", () => {
       expect(clientsOf(MONDAY_19)).toEqual([]);
     });
 
+    it("restores cancelled slots of a client without available days", async () => {
+      context.client.availableDays = 0;
+      clientsOf(FRIDAY_8).push(CLIENT_ID);
+      context.repository.deleteClientFromSchedule
+        .mockImplementationOnce(async (id: string) => {
+          context.repository.get(id).clients = [];
+          return context.repository.get(id);
+        })
+        .mockRejectedValueOnce(new Error("db down"));
+
+      const result = await service.execute(CLIENT_ID, [unenroll(MONDAY_8), unenroll(FRIDAY_8)]);
+
+      expect(result.status).toBe("failed");
+      expect(result.resultSummary).toContain("Tus horarios quedaron como estaban.");
+      expect(clientsOf(MONDAY_8)).toEqual([CLIENT_ID]);
+      expect(clientsOf(FRIDAY_8)).toEqual([CLIENT_ID]);
+    });
+
     it("says so when the rollback also fails", async () => {
       context.repository.assignClientToSchedule.mockResolvedValue(null as never);
 

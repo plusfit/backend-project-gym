@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   ConflictException,
   HttpException,
@@ -47,7 +49,7 @@ import {
 } from './providers/ai-provider';
 import { AiRepository } from './repositories/ai.repository';
 import { buildSystemPrompt } from './services/ai-prompt';
-import { AI_TOOLS, AiToolsService } from './services/ai-tools.service';
+import { AI_TOOLS, AiToolsService, PROPOSAL_TOOL, ProposalDraft } from './services/ai-tools.service';
 import { ScheduleChangeResult, ScheduleChangesService } from './services/schedule-changes.service';
 
 const UNAVAILABLE_MESSAGE = 'El asistente no está disponible en este momento. Probá de nuevo en un rato.';
@@ -55,6 +57,10 @@ const EMPTY_ANSWER = 'No pude armar una respuesta. ¿Me lo preguntás de otra fo
 /** Fixed text: the model must not word a proposal as if it were already done. */
 const PROPOSAL_ANSWER =
   'Te preparé esta propuesta 💪 Todavía no hice ningún cambio: revisala y confirmala desde la tarjeta.';
+
+const INCOMPLETE_PROPOSAL_ANSWER =
+  'No pude armar la propuesta completa. ¿Me decís de nuevo todos los cambios juntos?';
+const RESET_ANSWER = 'Empezaste una nueva charla, así que descarté esta propuesta. No hice ningún cambio.';
 
 interface TurnResult {
   content: string;
@@ -116,19 +122,13 @@ export class AiService {
       const turn = await this.runTurn(clientId, epoch, content, startedAt.getTime() + CHAT_BUDGET_MS, metrics);
       metrics.latencyMs = Date.now() - startedAt.getTime();
 
-      const action = turn.proposal
-        ? await this.aiRepository.createAction(
-            clientId,
-            turn.proposal,
-            new Date(Date.now() + ACTION_TTL_MS),
-          )
-        : undefined;
+      const action = turn.proposal && (await this.createAction(clientId, epoch, turn.proposal));
       const [, answer] = await this.aiRepository.saveMessages([
         { clientId, role: 'user', content, conversationEpoch: epoch, createdAt: startedAt },
         {
           clientId,
           role: 'assistant',
-          content: turn.content,
+          content: turn.proposal && !action ? RESET_ANSWER : turn.content,
           conversationEpoch: epoch,
           createdAt: new Date(),
           pendingActionId: action?.id,
@@ -172,22 +172,9 @@ export class AiService {
     }
 
     const result = await this.executeAction(clientId, claimed);
-    const finished = await this.aiRepository.finishAction(
-      clientId,
-      actionId,
-      result.status,
-      result.resultSummary,
-    );
-    const epoch = await this.aiRepository.getEpoch(clientId);
-    const [message] = await this.aiRepository.saveMessages([
-      {
-        clientId,
-        role: 'assistant',
-        content: `${result.status === 'confirmed' ? '✅' : '⚠️'} ${result.resultSummary}`,
-        conversationEpoch: epoch,
-        createdAt: new Date(),
-      },
-    ]);
+    // The schedules already changed: from here on, failures are logged and never hide the result.
+    const finished = await this.finishAction(clientId, actionId, result);
+    const message = await this.saveResultMessage(clientId, result);
     return {
       action: this.toActionView(finished ?? { ...claimed, ...result }),
       message: this.toView(message),
@@ -234,31 +221,46 @@ export class AiService {
       { role: 'user', content },
     ];
 
+    const draft = new ProposalDraft();
     for (let iteration = 1; iteration <= MAX_TOOL_ITERATIONS; iteration++) {
-      // The last call cannot request tools, so the loop always ends with an answer.
-      const allowTools = iteration < MAX_TOOL_ITERATIONS;
+      const isLast = iteration === MAX_TOOL_ITERATIONS;
+      // The last call must answer with text, unless a proposal is waiting: then a tool
+      // call means that it was not complete yet.
+      const allowTools = !isLast || draft.operations.length > 0;
       const completion = await this.complete({ messages, tools: AI_TOOLS, allowTools }, deadline, metrics);
       metrics.promptTokens += completion.promptTokens;
       metrics.completionTokens += completion.completionTokens;
       metrics.totalTokens += completion.totalTokens;
 
+      if (completion.toolCalls.length === 0 && draft.operations.length > 0) {
+        return { content: PROPOSAL_ANSWER, proposal: draft.operations };
+      }
       if (completion.toolCalls.length === 0 || !allowTools) {
         return { content: completion.content || EMPTY_ANSWER };
+      }
+      if (isLast) {
+        return { content: INCOMPLETE_PROPOSAL_ANSWER };
       }
 
       const toolCalls = completion.toolCalls.slice(0, MAX_TOOL_CALLS_PER_ITERATION);
       messages.push({ role: 'assistant', content: completion.content, toolCalls });
-      let proposal: AiOperation[] | undefined;
-      const results = await Promise.all(toolCalls.map(call => this.aiToolsService.run(clientId, call)));
-      for (const [index, result] of results.entries()) {
+      // Taken from the whole response: a proposal cut by the limit above would be partial.
+      const proposals = completion.toolCalls.filter(({ name }) => name === PROPOSAL_TOOL);
+      const proposalOutput =
+        proposals.length > 0 ? this.aiToolsService.propose(clientId, proposals, draft) : undefined;
+      const outputs = await Promise.all(
+        toolCalls.map(call =>
+          call.name === PROPOSAL_TOOL && proposalOutput
+            ? proposalOutput
+            : this.aiToolsService.run(clientId, call),
+        ),
+      );
+      await proposalOutput;
+      for (const [index, output] of outputs.entries()) {
         const { id, name } = toolCalls[index];
         // The name comes from the model: only known ones are stored.
         metrics.toolsCalled.push(AI_TOOLS.some(tool => tool.name === name) ? name : 'unknown');
-        messages.push({ role: 'tool', toolCallId: id, content: result.output });
-        proposal = result.proposal ?? proposal;
-      }
-      if (proposal) {
-        return { content: PROPOSAL_ANSWER, proposal };
+        messages.push({ role: 'tool', toolCallId: id, content: output });
       }
     }
     return { content: EMPTY_ANSWER };
@@ -324,12 +326,67 @@ export class AiService {
 
   // ---------- Actions ----------
 
+  /**
+   * Returns undefined when the conversation was reset meanwhile. Checking after the
+   * creation leaves no gap: a later reset cancels the action by itself.
+   */
+  private async createAction(
+    clientId: string,
+    epoch: number,
+    operations: AiOperation[],
+  ): Promise<AiActionRecord | undefined> {
+    const action = await this.aiRepository.createAction(
+      clientId,
+      operations,
+      new Date(Date.now() + ACTION_TTL_MS),
+    );
+    if ((await this.aiRepository.getEpoch(clientId)) === epoch) {
+      return action;
+    }
+    await this.aiRepository.cancelAction(clientId, action.id, new Date());
+    return undefined;
+  }
+
   private async executeAction(clientId: string, action: AiActionRecord): Promise<ScheduleChangeResult> {
     try {
       return await this.scheduleChangesService.execute(clientId, action.operations);
     } catch (error) {
       this.logger.error(`Action execution failed: ${this.errorCode(error)}`);
       return { status: 'failed', resultSummary: UNVERIFIED_RESULT_SUMMARY };
+    }
+  }
+
+  private async finishAction(
+    clientId: string,
+    actionId: string,
+    { status, resultSummary }: ScheduleChangeResult,
+  ): Promise<AiActionRecord | null> {
+    try {
+      return await this.aiRepository.finishAction(clientId, actionId, status, resultSummary);
+    } catch (error) {
+      this.logger.error(`Action result could not be stored: ${this.errorCode(error)}`);
+      return null;
+    }
+  }
+
+  private async saveResultMessage(
+    clientId: string,
+    { status, resultSummary }: ScheduleChangeResult,
+  ): Promise<AiMessageRecord> {
+    const message = {
+      clientId,
+      role: 'assistant' as const,
+      content: `${status === 'confirmed' ? '✅' : '⚠️'} ${resultSummary}`,
+      conversationEpoch: 0,
+      createdAt: new Date(),
+    };
+    try {
+      message.conversationEpoch = await this.aiRepository.getEpoch(clientId);
+      const [saved] = await this.aiRepository.saveMessages([message]);
+      return saved;
+    } catch (error) {
+      this.logger.error(`Action message could not be stored: ${this.errorCode(error)}`);
+      return { ...message, id: randomUUID() };
     }
   }
 

@@ -131,7 +131,7 @@ describe("GeminiProvider", () => {
       )
       .mockResolvedValueOnce(respond(completion({ content: "Te quedan 37 días" })));
     const repository = new InMemoryAiRepository();
-    const tools = { run: vi.fn(async () => ({ output: "{}" })) };
+    const tools = { run: vi.fn(async () => "{}") };
     const service = new AiService(repository, new GeminiProvider(config), tools as never, {} as never, config);
 
     const result = await service.chat(CLIENT_ID, "hola");

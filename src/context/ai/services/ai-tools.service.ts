@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { CLIENT_REPOSITORY } from '@/src/context/clients/repositories/clients.repository';
 import { GymAccessRepository } from '@/src/context/gym-access/repositories/gym-access.repository';
@@ -7,8 +7,9 @@ import { PLAN_REPOSITORY } from '@/src/context/plans/repositories/plans.reposito
 import { SchedulesService } from '@/src/context/schedules/schedules.service';
 import { Schedule } from '@/src/context/schedules/schemas/schedule.schema';
 
-import type { AiOperation, AiRequestedOperation } from '../entities/ai.entity';
+import type { AiOperation, AiOperationType, AiRequestedOperation } from '../entities/ai.entity';
 import { AiToolCall, AiToolDefinition } from '../providers/ai-provider';
+import { AiRuleError } from './ai-rule.error';
 import { getAvailableSpots, getWeeklyLimit, normalizeDay } from './schedule.utils';
 import { ScheduleChangesService } from './schedule-changes.service';
 
@@ -22,7 +23,10 @@ const TIME_RANGES: Record<string, [number, number]> = {
 const RECENT_ACCESSES = 20;
 const RECENT_PAYMENTS = 3;
 const MAX_RECOMMENDATIONS = 8;
+const OPERATION_TYPES: AiOperationType[] = ['enroll', 'unenroll'];
 const MAX_DESCRIPTION_LENGTH = 300;
+
+export const PROPOSAL_TOOL = 'propose_schedule_changes';
 
 function objectSchema(properties: Record<string, unknown>): Record<string, unknown> {
   // Strict mode requires every property to be listed; optional ones are nullable.
@@ -64,7 +68,7 @@ export const AI_TOOLS: AiToolDefinition[] = [
     parameters: objectSchema({}),
   },
   {
-    name: 'propose_schedule_changes',
+    name: PROPOSAL_TOOL,
     description:
       'Prepara altas y bajas de turnos para que el cliente las confirme. NO realiza ningún cambio. Para cambiar un turno por otro incluí la baja y el alta en la misma llamada.',
     parameters: objectSchema({
@@ -79,11 +83,41 @@ export const AI_TOOLS: AiToolDefinition[] = [
   },
 ];
 
-export interface AiToolResult {
-  /** JSON handed back to the model. */
-  output: string;
-  /** Validated operations waiting for the client's confirmation. */
-  proposal?: AiOperation[];
+/**
+ * Everything the model proposed in one chat turn. The client only ever sees all of
+ * it together: half of a swap would make them lose a slot.
+ */
+export class ProposalDraft {
+  /** Validated as a whole. Empty when there is nothing to show. */
+  operations: AiOperation[] = [];
+  /** Size of the largest rejected proposal: a later one cannot leave changes out. */
+  private readonly required: Record<AiOperationType, number> = { enroll: 0, unenroll: 0 };
+  /** Also counts the changes that could not be read, whose type is unknown. */
+  private requiredTotal = 0;
+
+  merge(requested: AiRequestedOperation[]): AiRequestedOperation[] {
+    const all = [...this.operations, ...requested].map(({ type, scheduleId }) => ({ type, scheduleId }));
+    return [...new Map(all.map(operation => [`${operation.type}:${operation.scheduleId}`, operation])).values()];
+  }
+
+  leavesChangesOut(operations: AiRequestedOperation[]): boolean {
+    return (
+      operations.length < this.requiredTotal ||
+      OPERATION_TYPES.some(type => this.count(operations, type) < this.required[type])
+    );
+  }
+
+  reject(operations: AiRequestedOperation[], unreadable: number): void {
+    this.operations = [];
+    this.requiredTotal = Math.max(this.requiredTotal, operations.length + unreadable);
+    for (const type of OPERATION_TYPES) {
+      this.required[type] = Math.max(this.required[type], this.count(operations, type));
+    }
+  }
+
+  private count(operations: AiRequestedOperation[], type: AiOperationType): number {
+    return operations.filter(operation => operation.type === type).length;
+  }
 }
 
 @Injectable()
@@ -101,22 +135,51 @@ export class AiToolsService {
     private readonly planRepository: any,
   ) {}
 
-  /** Never throws: failures are returned to the model as data. */
-  async run(clientId: string, call: AiToolCall): Promise<AiToolResult> {
+  /** Runs a read-only tool. Returns JSON for the model and never throws. */
+  async run(clientId: string, call: AiToolCall): Promise<string> {
     try {
-      const args = this.parseArguments(call.arguments);
-      if (call.name === 'propose_schedule_changes') {
-        const proposal = await this.scheduleChangesService.validate(clientId, this.parseOperations(args));
-        return { output: JSON.stringify({ ok: true, status: 'awaiting_confirmation' }), proposal };
-      }
-      return { output: JSON.stringify(await this.query(clientId, call.name, args)) };
+      return JSON.stringify(await this.query(clientId, call.name, this.parseArguments(call.arguments)));
     } catch (error) {
-      if (error instanceof BadRequestException) {
-        return { output: JSON.stringify({ ok: false, error: error.message }) };
-      }
-      this.logger.error(`Tool failed: ${error instanceof Error ? error.name : 'Unknown error'}`);
-      return { output: JSON.stringify({ ok: false, error: 'No se pudo obtener la información.' }) };
+      return this.toFailure(error);
     }
+  }
+
+  /**
+   * Validates every proposal call of one model response together with what the turn
+   * already proposed, and leaves the result in the draft. One output for all calls.
+   */
+  async propose(clientId: string, calls: AiToolCall[], draft: ProposalDraft): Promise<string> {
+    const parsed = calls.flatMap(call => this.parseOperations(call.arguments));
+    const readable = parsed.filter((operation): operation is AiRequestedOperation => operation !== null);
+    const unreadable = parsed.length - readable.length;
+    const operations = draft.merge(readable);
+    try {
+      if (unreadable > 0) {
+        throw new AiRuleError('Argumentos inválidos.');
+      }
+      if (draft.leavesChangesOut(operations)) {
+        throw new AiRuleError(
+          'La propuesta anterior fue rechazada e incluía más cambios. Mandá todos juntos en una sola llamada, o explicale al cliente por qué no se puede y preguntale cómo seguir.',
+        );
+      }
+      draft.operations = await this.scheduleChangesService.validate(clientId, operations);
+      return JSON.stringify({
+        ok: true,
+        status: 'awaiting_confirmation',
+        next: 'Si falta algún cambio que pidió el cliente, volvé a llamar con todos juntos. Si no, terminá.',
+      });
+    } catch (error) {
+      draft.reject(operations, unreadable);
+      return this.toFailure(error);
+    }
+  }
+
+  private toFailure(error: unknown): string {
+    if (error instanceof AiRuleError) {
+      return JSON.stringify({ ok: false, error: error.message });
+    }
+    this.logger.error(`Tool failed: ${error instanceof Error ? error.name : 'Unknown error'}`);
+    return JSON.stringify({ ok: false, error: 'No se pudo obtener la información.' });
   }
 
   private query(clientId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -130,7 +193,7 @@ export class AiToolsService {
       case 'get_my_plan_status':
         return this.getPlanStatus(clientId);
       default:
-        throw new BadRequestException('Herramienta desconocida.');
+        throw new AiRuleError('Herramienta desconocida.');
     }
   }
 
@@ -245,7 +308,7 @@ export class AiToolsService {
   private async getClient(clientId: string): Promise<any> {
     const client = await this.clientRepository.getClientById(clientId);
     if (!client) {
-      throw new BadRequestException('No encontramos tu usuario.');
+      throw new AiRuleError('No encontramos tu usuario.');
     }
     return client;
   }
@@ -273,20 +336,26 @@ export class AiToolsService {
     } catch {
       // Handled below together with non-object JSON.
     }
-    throw new BadRequestException('Argumentos inválidos.');
+    throw new AiRuleError('Argumentos inválidos.');
   }
 
-  private parseOperations(args: Record<string, unknown>): AiRequestedOperation[] {
-    if (!Array.isArray(args.operations)) {
-      throw new BadRequestException('Argumentos inválidos.');
+  /** One entry per requested change; null when it cannot be read. */
+  private parseOperations(raw: string): (AiRequestedOperation | null)[] {
+    let operations: unknown;
+    try {
+      ({ operations } = this.parseArguments(raw));
+    } catch {
+      return [null];
     }
-    return args.operations.map((operation: any) => {
+    if (!Array.isArray(operations)) {
+      return [null];
+    }
+    return operations.map((operation: any) => {
       const type = operation?.type;
       const scheduleId = operation?.scheduleId;
-      if ((type !== 'enroll' && type !== 'unenroll') || typeof scheduleId !== 'string') {
-        throw new BadRequestException('Argumentos inválidos.');
-      }
-      return { type, scheduleId };
+      return (type === 'enroll' || type === 'unenroll') && typeof scheduleId === 'string'
+        ? { type, scheduleId }
+        : null;
     });
   }
 }

@@ -12,6 +12,7 @@ import { AiService } from "../src/context/ai/ai.service";
 import type { AiMessageRecord, AiOperation } from "../src/context/ai/entities/ai.entity";
 import type { AiToolCall } from "../src/context/ai/providers/ai-provider";
 import { createAiProvider } from "../src/context/ai/providers/ai-provider.factory";
+import type { ProposalDraft } from "../src/context/ai/services/ai-tools.service";
 
 const CLIENT_ID = "000000000000000000000001";
 const MONDAY_ID = "000000000000000000000008";
@@ -41,11 +42,8 @@ const repository = {
 
 const slot = { scheduleId: MONDAY_ID, day: "Lunes", startTime: "8", endTime: "9" };
 const tools = {
-	run: async (_clientId: string, { name, arguments: args }: AiToolCall) => {
-		const reply = (output: unknown, proposal?: AiOperation[]) => ({
-			output: JSON.stringify(output),
-			proposal,
-		});
+	run: async (_clientId: string, { name }: AiToolCall) => {
+		const reply = (output: unknown) => JSON.stringify(output);
 		switch (name) {
 			case "get_my_plan_status":
 				return reply({ plan: { name: "Plan Demo", daysPerWeek: 3 }, availableDays: AVAILABLE_DAYS });
@@ -53,16 +51,15 @@ const tools = {
 				return reply({ schedules: [{ ...slot, availableSpots: 4, enrolled: false }], mySchedules: [] });
 			case "recommend_schedules":
 				return reply({ usualStartHour: 8, recommendations: [{ ...slot, availableSpots: 4 }] });
-			case "propose_schedule_changes": {
-				const operations: AiOperation[] = JSON.parse(args).operations ?? [];
-				const isValid = operations.length === 1 && operations[0].scheduleId === MONDAY_ID;
-				return isValid
-					? reply({ ok: true }, [{ ...operations[0], summary: "Alta: Lunes de 08:00 a 09:00" }])
-					: reply({ ok: false, error: "Uno de los horarios no existe." });
-			}
 			default:
 				return reply({ routine: null });
 		}
+	},
+	propose: async (_clientId: string, calls: AiToolCall[], draft: ProposalDraft) => {
+		const operations: AiOperation[] = calls.flatMap(call => JSON.parse(call.arguments).operations ?? []);
+		const isValid = operations.length === 1 && operations[0].scheduleId === MONDAY_ID;
+		draft.operations = isValid ? [{ ...operations[0], summary: "Alta: Lunes de 08:00 a 09:00" }] : [];
+		return JSON.stringify(isValid ? { ok: true } : { ok: false, error: "Uno de los horarios no existe." });
 	},
 };
 

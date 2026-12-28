@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { BadRequestException } from "@nestjs/common";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
-import { AI_TOOLS, AiToolsService } from "../../../../src/context/ai/services/ai-tools.service";
+import { AI_TOOLS, AiToolsService, PROPOSAL_TOOL, ProposalDraft } from "../../../../src/context/ai/services/ai-tools.service";
+import { ScheduleChangesService } from "../../../../src/context/ai/services/schedule-changes.service";
 import {
   CLIENT_ID,
   createScheduleContext,
@@ -13,8 +15,8 @@ import {
 
 describe("AiToolsService", () => {
   let context: ReturnType<typeof createScheduleContext>;
-  let payments: { findAll: ReturnType<typeof vi.fn> };
-  let accesses: { findByClientId: ReturnType<typeof vi.fn> };
+  let payments: { findAll: Mock };
+  let accesses: { findByClientId: Mock };
   let service: AiToolsService;
 
   beforeEach(() => {
@@ -34,8 +36,12 @@ describe("AiToolsService", () => {
   });
 
   const run = async (name: string, args: unknown = {}) => {
-    const { output } = await service.run(CLIENT_ID, { id: "1", name, arguments: JSON.stringify(args) });
-    return JSON.parse(output);
+    const call = { id: "1", name, arguments: JSON.stringify(args) };
+    return JSON.parse(
+      name === PROPOSAL_TOOL
+        ? await service.propose(CLIENT_ID, [call], new ProposalDraft())
+        : await service.run(CLIENT_ID, call),
+    );
   };
 
   it("exposes strict schemas that never ask for a client id", () => {
@@ -114,9 +120,45 @@ describe("AiToolsService", () => {
       ok: false,
     });
     const invalid = await service.run(CLIENT_ID, { id: "1", name: "get_my_routine", arguments: "{oops" });
-    expect(JSON.parse(invalid.output).ok).toBe(false);
+    expect(JSON.parse(invalid).ok).toBe(false);
 
     context.clientRepository.getClientById.mockRejectedValue(new Error("mongodb://secret"));
     expect(JSON.stringify(await run("get_my_routine"))).not.toContain("secret");
+  });
+
+  it("never forwards the text of an error raised by another service", async () => {
+    const generic = { ok: false, error: "No se pudo obtener la información." };
+    // PaymentsService wraps database errors in a BadRequestException.
+    const wrapped = new BadRequestException("Error al obtener los pagos: connect ECONNREFUSED db.internal:27017");
+
+    payments.findAll.mockRejectedValue(wrapped);
+    expect(await run("get_my_plan_status")).toEqual(generic);
+
+    context.repository.getSchedules.mockRejectedValue(wrapped);
+    expect(await run("get_schedules_and_availability")).toEqual(generic);
+    expect(await run("recommend_schedules")).toEqual(generic);
+  });
+
+  it("never forwards it from the validation of a proposal either", async () => {
+    const changes = new ScheduleChangesService(
+      context.schedulesService,
+      context.clientRepository,
+      context.planRepository,
+    );
+    service = new AiToolsService(
+      context.schedulesService,
+      changes,
+      payments as never,
+      accesses as never,
+      context.clientRepository,
+      context.planRepository,
+    );
+    context.planRepository.findOne.mockRejectedValue(new BadRequestException("db.internal:27017"));
+
+    const operations = [{ type: "enroll", scheduleId: MONDAY_8 }];
+    expect(await run("propose_schedule_changes", { operations })).toEqual({
+      ok: false,
+      error: "No se pudo obtener la información.",
+    });
   });
 });

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AiService } from "../../../../src/context/ai/ai.service";
 import type { AiToolCall } from "../../../../src/context/ai/providers/ai-provider";
-import { AI_TOOLS, AiToolsService } from "../../../../src/context/ai/services/ai-tools.service";
+import { AI_TOOLS, AiToolsService, PROPOSAL_TOOL, ProposalDraft } from "../../../../src/context/ai/services/ai-tools.service";
 import { ScheduleChangesService } from "../../../../src/context/ai/services/schedule-changes.service";
 import { ClientSchema } from "../../../../src/context/clients/schemas/client.schema";
 import { InMemoryAiRepository } from "./in-memory-ai.repository";
@@ -69,7 +69,11 @@ describe.each(["Trainer", "Admin"])("Assistant for a %s account", role => {
   });
 
   const run = async (name: string, args: object = {}) => {
-    const { output } = await tools.run(CLIENT_ID, { id: "1", name, arguments: JSON.stringify(args) });
+    const call = { id: "1", name, arguments: JSON.stringify(args) };
+    const output =
+      name === PROPOSAL_TOOL
+        ? await tools.propose(CLIENT_ID, [call], new ProposalDraft())
+        : await tools.run(CLIENT_ID, call);
     expect(output).not.toContain("SECRET_");
     return JSON.parse(output);
   };
@@ -116,7 +120,7 @@ describe.each(["Trainer", "Admin"])("Assistant for a %s account", role => {
   it("follows the same rules as a client when the account has a plan", async () => {
     useAccount({ availableDays: 10, planId: PLAN_ID });
 
-    expect(await propose("enroll", MONDAY_8)).toEqual({ ok: true, status: "awaiting_confirmation" });
+    expect(await propose("enroll", MONDAY_8)).toMatchObject({ ok: true, status: "awaiting_confirmation" });
     const result = await changes.execute(CLIENT_ID, [{ type: "enroll", scheduleId: MONDAY_8 }]);
 
     expect(result.status).toBe("confirmed");
