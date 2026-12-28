@@ -319,7 +319,7 @@ describe("ownership.utils", () => {
 		).toThrow(ForbiddenException);
 	});
 
-	it("compares user IDs case-insensitively across ownership helpers without widening access", async () => {
+	it("uses case-insensitive ID matching only on deny checks and keeps allow checks exact", async () => {
 		const lowerId = "507f1f77bcf86cd799439011";
 		const upperId = "507F1F77BCF86CD799439011";
 		const otherId = "507f1f77bcf86cd799439012";
@@ -330,9 +330,13 @@ describe("ownership.utils", () => {
 		expect(isSameUserId(undefined, lowerId)).toBe(false);
 		expect(isSameUserId(lowerId, ` ${lowerId} `)).toBe(false);
 
+		// Allow check (assertSelfOrStaff): requires exact casing
+		expect(() =>
+			assertSelfOrStaff({ _id: lowerId, role: Role.User }, lowerId),
+		).not.toThrow();
 		expect(() =>
 			assertSelfOrStaff({ _id: lowerId, role: Role.User }, upperId),
-		).not.toThrow();
+		).toThrow(ForbiddenException);
 		expect(() =>
 			assertSelfOrStaff({ _id: lowerId, role: Role.User }, otherId),
 		).toThrow(ForbiddenException);
@@ -342,6 +346,7 @@ describe("ownership.utils", () => {
 				role: id.toLowerCase() === lowerId ? Role.Trainer : Role.Trainer,
 			})),
 		};
+		// Deny check (allowSelf: false): rejects own id in any casing
 		await expect(
 			assertTrainerCanManageClient(
 				{ _id: lowerId, role: Role.Trainer },
@@ -350,6 +355,15 @@ describe("ownership.utils", () => {
 				{ allowSelf: false },
 			),
 		).rejects.toThrow(ForbiddenException);
+		// Allow check (allowSelf: true): only exact casing matches self; uppercase is rejected
+		await expect(
+			assertTrainerCanManageClient(
+				{ _id: lowerId, role: Role.Trainer },
+				lowerId,
+				lookup,
+				{ allowSelf: true },
+			),
+		).resolves.toMatchObject({ role: Role.Trainer });
 		await expect(
 			assertTrainerCanManageClient(
 				{ _id: lowerId, role: Role.Trainer },
@@ -357,7 +371,7 @@ describe("ownership.utils", () => {
 				lookup,
 				{ allowSelf: true },
 			),
-		).resolves.toMatchObject({ role: Role.Trainer });
+		).rejects.toThrow(ForbiddenException);
 		await expect(
 			assertTrainerCanManageClient(
 				{ _id: lowerId, role: Role.Trainer },

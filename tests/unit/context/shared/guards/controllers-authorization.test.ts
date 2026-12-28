@@ -1275,4 +1275,99 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			),
 		).rejects.toThrow(BadRequestException);
 	});
+
+	it("Rejects uppercase/mixed-case IDs on allow checks (schedule assign, PATCH clients list, onboarding) and prevents Trainer from altering another Trainer entry via casing", async () => {
+		const userIdLower = "507f1f77bcf86cd7994390cc";
+		const userIdUpper = "507F1F77BCF86CD7994390CC";
+		const trainer1Lower = "507f1f77bcf86cd7994390bb";
+		const trainer1Upper = "507F1F77BCF86CD7994390BB";
+		const trainer2Lower = "507f1f77bcf86cd7994390dd";
+		const trainer2Upper = "507F1F77BCF86CD7994390DD";
+
+		const hexUser = { _id: userIdLower, role: Role.User };
+		const hexTrainer1 = { _id: trainer1Lower, role: Role.Trainer };
+
+		const clientsById: Record<string, { _id: string; role: string }> = {
+			[userIdLower]: { _id: userIdLower, role: Role.User },
+			[trainer1Lower]: { _id: trainer1Lower, role: Role.Trainer },
+			[trainer2Lower]: { _id: trainer2Lower, role: Role.Trainer },
+		};
+		const clientsService = {
+			findOne: vi
+				.fn()
+				.mockImplementation(
+					async (id: string) =>
+						clientsById[id] ?? clientsById[id.toLowerCase()] ?? null,
+				),
+		};
+		const schedulesService = {
+			getSchedule: vi
+				.fn()
+				.mockResolvedValue({ _id: "s-1", clients: [trainer2Lower] }),
+			updateSchedule: vi.fn().mockResolvedValue({ _id: "s-1" }),
+			assignClientToSchedule: vi.fn().mockResolvedValue({ _id: "s-1" }),
+		};
+		const schedulesCtrl = new SchedulesController(
+			schedulesService as never,
+			clientsService as never,
+		);
+
+		// User enrolling with own id in uppercase -> 403 and nothing stored
+		await expect(
+			schedulesCtrl.assignClientToSchedule(
+				"s-1",
+				{ clients: [userIdUpper] },
+				hexUser,
+			),
+		).rejects.toThrow(ForbiddenException);
+		expect(schedulesService.assignClientToSchedule).not.toHaveBeenCalled();
+
+		// Trainer enrolling own id in uppercase via assign or PATCH -> 403 and nothing stored
+		await expect(
+			schedulesCtrl.assignClientToSchedule(
+				"s-1",
+				{ clients: [trainer1Upper] },
+				hexTrainer1,
+			),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			schedulesCtrl.update(
+				"s-1",
+				{ clients: [trainer2Lower, trainer1Upper] },
+				hexTrainer1,
+			),
+		).rejects.toThrow(ForbiddenException);
+
+		// Trainer cannot rewrite or duplicate another trainer's entry through casing
+		await expect(
+			schedulesCtrl.update(
+				"s-1",
+				{ clients: [trainer2Upper] },
+				hexTrainer1,
+			),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			schedulesCtrl.update(
+				"s-1",
+				{ clients: [trainer2Lower, trainer2Upper] },
+				hexTrainer1,
+			),
+		).rejects.toThrow(ForbiddenException);
+		expect(schedulesService.updateSchedule).not.toHaveBeenCalled();
+		expect(schedulesService.assignClientToSchedule).not.toHaveBeenCalled();
+
+		// User creating onboarding with own id in uppercase -> 403 and nothing stored
+		const onboardingService = { create: vi.fn().mockResolvedValue({}) };
+		const onboardingCtrl = new OnboardingController(
+			onboardingService as never,
+			clientsService as never,
+		);
+		await expect(
+			onboardingCtrl.create(
+				{ userId: userIdUpper, step: 1 } as never,
+				hexUser,
+			),
+		).rejects.toThrow(ForbiddenException);
+		expect(onboardingService.create).not.toHaveBeenCalled();
+	});
 });

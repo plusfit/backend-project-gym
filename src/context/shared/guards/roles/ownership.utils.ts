@@ -45,7 +45,7 @@ export function assertSelfOrStaff(
 	}
 
 	const currentUserId = getAuthenticatedUserId(user);
-	if (!isSameUserId(currentUserId, targetUserId)) {
+	if (!currentUserId || currentUserId !== String(targetUserId)) {
 		throw new ForbiddenException(message);
 	}
 }
@@ -55,7 +55,7 @@ export const assertSelfOrAdmin = assertSelfOrStaff;
 /**
  * Shared guard helper ensuring a Trainer cannot modify an Admin or another Trainer
  * through any client-targeted mutating route. When `allowSelf` is false (e.g. disable/delete),
- * a Trainer is also blocked from acting on their own account.
+ * a Trainer is also blocked from acting on their own account (matched case-insensitively).
  * Admin is unrestricted; User is handled by `assertSelfOrStaff`.
  */
 export async function assertTrainerCanManageClient(
@@ -69,9 +69,10 @@ export async function assertTrainerCanManageClient(
 	}
 
 	const allowSelf = options.allowSelf ?? true;
-	const isSelf = isSameUserId(getAuthenticatedUserId(user), targetClientId);
+	const currentUserId = getAuthenticatedUserId(user);
+	const isSelfExact = currentUserId === String(targetClientId);
 
-	if (!allowSelf && isSelf) {
+	if (!allowSelf && isSameUserId(currentUserId, targetClientId)) {
 		throw new ForbiddenException(
 			options.message ??
 				"No tienes permiso para realizar esta acción sobre tu propia cuenta",
@@ -86,7 +87,7 @@ export async function assertTrainerCanManageClient(
 		);
 	}
 
-	if (targetClient?.role === Role.Trainer && (!allowSelf || !isSelf)) {
+	if (targetClient?.role === Role.Trainer && (!allowSelf || !isSelfExact)) {
 		throw new ForbiddenException(
 			options.message ??
 				"No tienes permiso para acceder o modificar cuentas de otros entrenadores",
