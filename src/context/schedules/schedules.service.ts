@@ -109,6 +109,19 @@ export class SchedulesService {
 	}
 
 	async assignClientToSchedule(scheduleId: string, clienstIds: { clients: string[] }) {
+		return this.enrollClients(scheduleId, clienstIds, true);
+	}
+
+	/** Gives back a slot the client just had, even without available days. Not for new enrolments. */
+	async restoreClientToSchedule(scheduleId: string, clientId: string) {
+		return this.enrollClients(scheduleId, { clients: [clientId] }, false);
+	}
+
+	private async enrollClients(
+		scheduleId: string,
+		clienstIds: { clients: string[] },
+		requireAvailableDays: boolean,
+	) {
 		if (!scheduleId || !clienstIds) {
 			throw new BadRequestException("ID de horario e ID de cliente son requeridos");
 		}
@@ -119,7 +132,7 @@ export class SchedulesService {
 			throw new NotFoundException(`Horario con ID ${scheduleId} no encontrado`);
 		}
 
-		for (const clientId of clienstIds.clients) {
+		for (const clientId of requireAvailableDays ? clienstIds.clients : []) {
 			const availableDays = await this.clientRepository.getClientAvailableDays(clientId);
 			if (availableDays.availableDays <= 0) {
 				throw new BadRequestException(`El cliente ${clientId} no tiene días disponibles suficientes`);
@@ -150,10 +163,15 @@ export class SchedulesService {
 		//   throw new NotFoundException(`Client with ID ${clientId} not found`);
 		// }
 
-		return this.scheduleRepository.assignClientToSchedule(
+		const updatedSchedule = await this.scheduleRepository.assignClientToSchedule(
 			scheduleId,
 			clienstIds,
 		);
+		if (!updatedSchedule) {
+			// Another request changed the schedule after the checks above
+			throw new BadRequestException("El horario ya no tiene cupo disponible o el cliente ya está anotado");
+		}
+		return updatedSchedule;
 	}
 
 	async deleteClientFromSchedule(scheduleId: string, clientId: string, isClient: boolean) {

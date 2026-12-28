@@ -107,6 +107,30 @@ If you want to stop developing, you can stop the service running:
 docker-compose down
 ```
 
+### 🤖 AI assistant
+
+The `/ai` endpoints use OpenAI or Gemini, chosen with `AI_PROVIDER`. Only the key of the selected provider is needed, and there is no fallback to the other one. A fast transient failure (500, 502, 503, 504 or a connection error) is retried once per message, within the same time budget. With a missing key or an unknown provider the service still boots and only `POST /ai/chat` answers `503`.
+
+| Variable                 | Required                | Default             |
+| ------------------------ | ----------------------- | ------------------- |
+| `AI_PROVIDER`            | No                      | `openai`            |
+| `OPENAI_API_KEY`         | If provider is `openai` | -                   |
+| `OPENAI_MODEL`           | No                      | `gpt-4o-mini`       |
+| `GEMINI_API_KEY`         | If provider is `gemini` | -                   |
+| `GEMINI_MODEL`           | No                      | `gemini-3.8-flash`  |
+| `AI_DAILY_MESSAGE_LIMIT` | No                      | `40`                |
+| `AI_ASSISTANT_NAME`      | No                      | `Asistente Plusfit` |
+
+The daily limit counts messages per client and calendar day in `America/Montevideo`.
+
+> ⚠️ Google uses the content sent through the Gemini **free tier** to improve its products. Use it only with test data, never with real clients.
+
+To check the configured provider with invented data and no database, run the smoke script. It makes real API calls and never prints keys:
+
+```bash
+npx tsx --env-file=.env scripts/ai-smoke.ts
+```
+
 ## ⚙️ Building
 
 ```bash
