@@ -44,11 +44,20 @@ describe("SWC ESM compiled output", () => {
 					"junction",
 				);
 
+				const resolvedBaseUrl = path.resolve(
+					repoRoot,
+					swcrc.jsc?.baseUrl ?? ".",
+				);
+
 				const tsFiles = collectTsFiles(srcDir);
 				await Promise.all(
 					tsFiles.map(async (filePath) => {
 						const { code } = await transformFile(filePath, {
 							...swcrc,
+							jsc: {
+								...swcrc.jsc,
+								baseUrl: resolvedBaseUrl,
+							},
 							swcrc: false,
 							cwd: repoRoot,
 							sourceMaps: false,
