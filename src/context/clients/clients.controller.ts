@@ -22,7 +22,7 @@ import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.deco
 import {
   assertSelfOrStaff,
   assertTrainerCanManageClient,
-  AuthenticatedUser,
+  type AuthenticatedUser,
   isStaffRole,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -33,7 +33,7 @@ import { CreateClientDto } from "./dto/create-client.dto";
 import { ExportClientsDto } from "./dto/export-clients.dto";
 import { UpdateAvatarDto } from "./dto/update-avatar.dto";
 import { ValidatePasswordDto } from "./dto/validate-password.dto";
-import { ClientFilters } from "./interfaces/clients.interface";
+import type { ClientFilters } from "./interfaces/clients.interface";
 
 @ApiTags("clients")
 @Controller("clients")

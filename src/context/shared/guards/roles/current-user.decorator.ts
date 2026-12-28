@@ -1,4 +1,4 @@
-import { createParamDecorator, ExecutionContext, UnauthorizedException } from "@nestjs/common";
+import { createParamDecorator, type ExecutionContext, UnauthorizedException } from "@nestjs/common";
 import jwt from "jsonwebtoken";
 
 export const CurrentUser = createParamDecorator(

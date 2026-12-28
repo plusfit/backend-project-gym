@@ -27,7 +27,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { NotificationReason, NotificationStatus } from "../notifications/schemas/notification.schema";
 import { SchedulesService } from "../schedules/schedules.service";
 import { CreateClientDto } from "./dto/create-client.dto";
-import { ClientFilters } from "./interfaces/clients.interface";
+import type { ClientFilters } from "./interfaces/clients.interface";
 import {
   stripSensitiveClientFields,
   stripSensitiveClientFieldsList,

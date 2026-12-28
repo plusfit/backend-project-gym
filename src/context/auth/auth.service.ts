@@ -24,11 +24,12 @@ import { toTitleCase } from "@/src/context/shared/utils/string.utils";
 import { ClientsService } from "../clients/clients.service";
 import { stripSensitiveClientFields } from "../clients/utils/sanitize-client.util";
 import { OnboardingService } from "../onboarding/onboarding.service";
-import {
+import type {
   AuthErrorResponse,
   InvitationCodeResponse,
   TokenResponse,
-  ValidateInvitationCodeResponse} from "./interfaces/auth.interfaces";
+  ValidateInvitationCodeResponse,
+} from "./interfaces/auth.interfaces";
 import { InvitationCode } from "./schemas/invitation-code.schema";
 
 @Injectable()

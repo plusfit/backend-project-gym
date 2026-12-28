@@ -6,7 +6,7 @@ import { Model } from 'mongoose';
 import { EClientRole } from '@/src/context/shared/enums/clients-role.enum';
 
 import { ClientsService } from '../clients.service';
-import { ClientDocument } from '../schemas/client.schema';
+import type { ClientDocument } from '../schemas/client.schema';
 
 @Injectable()
 export class DailyDecrementService {

@@ -14,7 +14,7 @@ import { toTitleCase } from "../shared/utils/string.utils";
 import { CreateOnboardingDto } from "./dto/create-onboarding.dto";
 import { UpdateOnboardingDto } from "./dto/update-onboarding.dto";
 import { OnboardingRepository } from "./repositories/onboarding.repository";
-import { Onboarding, StepData } from "./schemas/onboarding.schema";
+import { Onboarding, type StepData } from "./schemas/onboarding.schema";
 import { PlanRecommendationService } from "./services/plan-recommendation.service";
 
 @Injectable()

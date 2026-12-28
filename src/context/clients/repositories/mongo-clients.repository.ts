@@ -1,7 +1,7 @@
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 
-import { ClientsRepository } from "@/src/context/clients/repositories/clients.repository";
+import type { ClientsRepository } from "@/src/context/clients/repositories/clients.repository";
 import { Client } from "@/src/context/clients/schemas/client.schema";
 import {
   applySafeClientUpdate,

@@ -1,7 +1,7 @@
 import {
-	ExecutionContext,
+	type ExecutionContext,
 	ForbiddenException,
-	Type,
+	type Type,
 	UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";

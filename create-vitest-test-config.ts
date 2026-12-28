@@ -1,5 +1,5 @@
 import { loadEnv } from "vite";
-import { InlineConfig } from "vitest";
+import type { InlineConfig } from "vitest";
 
 export const createVitestTestConfig = (testingType: string): InlineConfig => {
 	return {

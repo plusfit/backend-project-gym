@@ -1,10 +1,10 @@
 import {
 	Injectable,
-	NestMiddleware,
+	type NestMiddleware,
 	UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import jwt from "jsonwebtoken";
 
 @Injectable()
