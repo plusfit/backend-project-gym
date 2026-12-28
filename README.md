@@ -125,6 +125,12 @@ The daily limit counts messages per client and calendar day in `America/Montevid
 
 > ⚠️ Google uses the content sent through the Gemini **free tier** to improve its products. Use it only with test data, never with real clients.
 
+To check the configured provider with invented data and no database, run the smoke script. It makes real API calls and never prints keys:
+
+```bash
+npx tsx --env-file=.env scripts/ai-smoke.ts
+```
+
 ## ⚙️ Building
 
 ```bash
