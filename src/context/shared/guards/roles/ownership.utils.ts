@@ -23,6 +23,18 @@ export function getAuthenticatedUserId(
 	return rawId !== undefined && rawId !== null ? String(rawId) : undefined;
 }
 
+export function isSameUserId(
+	a: string | undefined | null,
+	b: string | undefined | null,
+): boolean {
+	if (a === undefined || a === null || b === undefined || b === null) {
+		return false;
+	}
+	const left = String(a).toLowerCase();
+	const right = String(b).toLowerCase();
+	return left.length > 0 && left === right;
+}
+
 export function assertSelfOrStaff(
 	user: AuthenticatedUser | undefined,
 	targetUserId: string,
@@ -33,7 +45,7 @@ export function assertSelfOrStaff(
 	}
 
 	const currentUserId = getAuthenticatedUserId(user);
-	if (!currentUserId || currentUserId !== String(targetUserId)) {
+	if (!isSameUserId(currentUserId, targetUserId)) {
 		throw new ForbiddenException(message);
 	}
 }
@@ -57,7 +69,7 @@ export async function assertTrainerCanManageClient(
 	}
 
 	const allowSelf = options.allowSelf ?? true;
-	const isSelf = getAuthenticatedUserId(user) === String(targetClientId);
+	const isSelf = isSameUserId(getAuthenticatedUserId(user), targetClientId);
 
 	if (!allowSelf && isSelf) {
 		throw new ForbiddenException(

@@ -25,6 +25,7 @@ import {
   assertTrainerCanManageClient,
   type AuthenticatedUser,
   getAuthenticatedUserId,
+  isSameUserId,
   isStaffRole,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -234,8 +235,7 @@ export class ClientsController {
         }
       }
     } else if (updateClientDto.role !== undefined) {
-      const currentUserId = getAuthenticatedUserId(user);
-      if (currentUserId && currentUserId === String(id)) {
+      if (isSameUserId(getAuthenticatedUserId(user), id)) {
         const targetClient = await this.clientsService.findOne(id);
         const currentRole = targetClient?.role ?? user?.role;
         if (updateClientDto.role !== currentRole) {

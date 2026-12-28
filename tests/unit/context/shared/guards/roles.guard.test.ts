@@ -14,7 +14,9 @@ import { EClientRole } from "../../../../../src/context/shared/enums/clients-rol
 import {
 	assertSelfOrAdmin,
 	assertSelfOrStaff,
+	assertTrainerCanManageClient,
 	getAuthenticatedUserId,
+	isSameUserId,
 	isStaffRole,
 } from "../../../../../src/context/shared/guards/roles/ownership.utils";
 import {
@@ -315,6 +317,55 @@ describe("ownership.utils", () => {
 		expect(() =>
 			assertSelfOrStaff({ _id: "client-1", role: Role.User }, "client-2"),
 		).toThrow(ForbiddenException);
+	});
+
+	it("compares user IDs case-insensitively across ownership helpers without widening access", async () => {
+		const lowerId = "507f1f77bcf86cd799439011";
+		const upperId = "507F1F77BCF86CD799439011";
+		const otherId = "507f1f77bcf86cd799439012";
+
+		expect(isSameUserId(lowerId, upperId)).toBe(true);
+		expect(isSameUserId(lowerId, otherId)).toBe(false);
+		expect(isSameUserId("", "")).toBe(false);
+		expect(isSameUserId(undefined, lowerId)).toBe(false);
+		expect(isSameUserId(lowerId, ` ${lowerId} `)).toBe(false);
+
+		expect(() =>
+			assertSelfOrStaff({ _id: lowerId, role: Role.User }, upperId),
+		).not.toThrow();
+		expect(() =>
+			assertSelfOrStaff({ _id: lowerId, role: Role.User }, otherId),
+		).toThrow(ForbiddenException);
+
+		const lookup = {
+			findOne: vi.fn().mockImplementation(async (id: string) => ({
+				role: id.toLowerCase() === lowerId ? Role.Trainer : Role.Trainer,
+			})),
+		};
+		await expect(
+			assertTrainerCanManageClient(
+				{ _id: lowerId, role: Role.Trainer },
+				upperId,
+				lookup,
+				{ allowSelf: false },
+			),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			assertTrainerCanManageClient(
+				{ _id: lowerId, role: Role.Trainer },
+				upperId,
+				lookup,
+				{ allowSelf: true },
+			),
+		).resolves.toMatchObject({ role: Role.Trainer });
+		await expect(
+			assertTrainerCanManageClient(
+				{ _id: lowerId, role: Role.Trainer },
+				otherId,
+				lookup,
+				{ allowSelf: true },
+			),
+		).rejects.toThrow(ForbiddenException);
 	});
 
 	it("rejects missing user or missing user id", () => {

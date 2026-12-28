@@ -28,6 +28,7 @@ import {
 	assertTrainerCanManageClient,
 	type AuthenticatedUser,
 	getAuthenticatedUserId,
+	isSameUserId,
 	isStaffRole,
 } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
@@ -129,10 +130,10 @@ export class SchedulesController {
 				? existing.clients
 				: [];
 			const existingSet = new Set<string>(
-				existingClients.map((clientId) => String(clientId)),
+				existingClients.map((clientId) => String(clientId).toLowerCase()),
 			);
 			const nextSet = new Set<string>(
-				updateScheduleDto.clients.map((clientId) => String(clientId)),
+				updateScheduleDto.clients.map((clientId) => String(clientId).toLowerCase()),
 			);
 			const changedClientIds = new Set<string>();
 			for (const clientId of existingSet) {
@@ -203,7 +204,7 @@ export class SchedulesController {
 				!currentUserId ||
 				!Array.isArray(requestedClients) ||
 				requestedClients.length !== 1 ||
-				String(requestedClients[0]) !== currentUserId
+				!isSameUserId(requestedClients[0], currentUserId)
 			) {
 				throw new ForbiddenException(
 					"Solo puedes inscribirte a ti mismo en un horario",

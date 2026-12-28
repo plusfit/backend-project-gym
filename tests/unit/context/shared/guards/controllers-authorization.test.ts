@@ -1177,11 +1177,16 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 		const clientsService = {
 			findOne: vi
 				.fn()
-				.mockImplementation(async (id: string) => clientsById[id] ?? null),
+				.mockImplementation(
+					async (id: string) =>
+						clientsById[id] ?? clientsById[id.toLowerCase()] ?? null,
+				),
 			update: vi.fn().mockImplementation(async (id: string, dto: Record<string, unknown>) => ({
 				_id: id,
 				...dto,
 			})),
+			toggleDisabled: vi.fn().mockResolvedValue({ disabled: true }),
+			remove: vi.fn().mockResolvedValue({ deleted: true }),
 		};
 		const controller = new ClientsController(clientsService as never);
 
@@ -1193,7 +1198,12 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			controller.update("trainer-2", { role: EClientRole.CLIENT }, admin),
 		).resolves.toMatchObject({ _id: "trainer-2", role: EClientRole.CLIENT });
 
-		// Admin CANNOT change their own role (403), but sending unchanged Admin succeeds
+		// Admin CANNOT change their own role (403) — even with uppercase ObjectId casing — but unchanged Admin succeeds
+		const hexAdmin = { _id: "507f1f77bcf86cd7994390aa", role: Role.Admin };
+		clientsById["507f1f77bcf86cd7994390aa"] = {
+			_id: "507f1f77bcf86cd7994390aa",
+			role: Role.Admin,
+		};
 		await expect(
 			controller.update("admin-1", { role: EClientRole.TRAINER }, admin),
 		).rejects.toThrow(ForbiddenException);
@@ -1202,11 +1212,41 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 		).rejects.toThrow(ForbiddenException);
 		await expect(
 			controller.update(
+				"507F1F77BCF86CD7994390AA",
+				{ role: EClientRole.CLIENT },
+				hexAdmin,
+			),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.update(
+				"507F1F77BCF86CD7994390AA",
+				{ role: EClientRole.ADMIN, userInfo: { name: "Admin Same Case" } },
+				hexAdmin,
+			),
+		).resolves.toMatchObject({
+			_id: "507F1F77BCF86CD7994390AA",
+			role: EClientRole.ADMIN,
+		});
+		await expect(
+			controller.update(
 				"admin-1",
 				{ role: EClientRole.ADMIN, userInfo: { name: "Admin Updated" } },
 				admin,
 			),
 		).resolves.toMatchObject({ _id: "admin-1", role: EClientRole.ADMIN });
+
+		// Trainer self-disable/delete blocked even when own id is sent in uppercase
+		const hexTrainer = { _id: "507f1f77bcf86cd7994390bb", role: Role.Trainer };
+		clientsById["507f1f77bcf86cd7994390bb"] = {
+			_id: "507f1f77bcf86cd7994390bb",
+			role: Role.Trainer,
+		};
+		await expect(
+			controller.toggleDisabled("507F1F77BCF86CD7994390BB", true, hexTrainer),
+		).rejects.toThrow(ForbiddenException);
+		await expect(
+			controller.remove("507F1F77BCF86CD7994390BB", hexTrainer),
+		).rejects.toThrow(ForbiddenException);
 
 		// Trainer and User keep getting 403 for any role change
 		await expect(
