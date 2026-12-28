@@ -22,7 +22,7 @@ import { MessageFeedbackDto } from './dto/message-feedback.dto';
 @ApiTags('ai')
 @ApiBearerAuth('access-token')
 @Controller('ai')
-@Roles(Role.User, Role.Admin)
+@Roles(Role.User, Role.Trainer, Role.Admin)
 @UseGuards(RolesGuard)
 export class AiController {
   constructor(private readonly aiService: AiService) {}

@@ -20,6 +20,9 @@ import { RolesGuard } from "../../../../../src/context/shared/guards/roles/roles
  * running under Vitest's `isolate: false` never caches real axios before
  * notification specs that call `vi.mock("axios")`.
  */
+vi.mock("../../../../../src/context/ai/ai.service", () => ({
+	AiService: class AiService {},
+}));
 vi.mock("../../../../../src/context/auth/auth.service", () => ({
 	AuthService: class AuthService {},
 }));
@@ -58,6 +61,7 @@ vi.mock("../../../../../src/context/schedules/schedules.service", () => ({
 }));
 vi.mock("axios");
 
+import { AiController } from "../../../../../src/context/ai/ai.controller";
 import { AuthController } from "../../../../../src/context/auth/auth.controller";
 import { CategoriesController } from "../../../../../src/context/categories/categories.controller";
 import { AvailableDaysController } from "../../../../../src/context/clients/available-days.controller";
@@ -251,6 +255,12 @@ describe("Controller role metadata matrix", () => {
 	];
 
 	const clientAndStaffRoutes: Array<[ControllerClass, string]> = [
+		[AiController, "getHistory"],
+		[AiController, "chat"],
+		[AiController, "reset"],
+		[AiController, "confirmAction"],
+		[AiController, "cancelAction"],
+		[AiController, "setFeedback"],
 		[AvailableDaysController, "getClientAvailableDays"],
 		[ClientsController, "findOne"],
 		[ClientsController, "validatePassword"],
@@ -326,6 +336,10 @@ describe("Controller role metadata matrix", () => {
 			expect(hasRolesGuard(controller, method)).toBe(true);
 			const roles = getEffectiveRoles(controller, method);
 			expect([...(roles ?? [])].sort()).toEqual([Role.Admin, Role.Trainer, Role.User]);
+			for (const role of [Role.Admin, Role.Trainer, Role.User]) {
+				expect(runGuardForRoute(controller, method, role)).toBe(true);
+			}
+			expect(() => runGuardForRoute(controller, method, "Guest")).toThrow(ForbiddenException);
 		},
 	);
 
