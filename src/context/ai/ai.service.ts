@@ -92,6 +92,8 @@ export class AiService {
     }
 
     const metrics: AiTurnMetrics = {
+      provider: this.aiProvider.name,
+      model: this.aiProvider.model,
       promptTokens: 0,
       completionTokens: 0,
       totalTokens: 0,
@@ -128,7 +130,7 @@ export class AiService {
     } catch (error) {
       metrics.latencyMs = Date.now() - startedAt.getTime();
       metrics.error = this.errorCode(error);
-      this.logger.error(`Chat turn failed: ${metrics.error}`);
+      this.logger.error(`Chat turn failed (${metrics.provider}): ${metrics.error}`);
       await this.recordFailedTurn(clientId, day, epoch, content, startedAt, metrics);
       throw new ServiceUnavailableException(UNAVAILABLE_MESSAGE);
     }

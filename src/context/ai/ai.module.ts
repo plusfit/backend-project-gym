@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { ClientsModule } from '@/src/context/clients/clients.module';
@@ -10,7 +11,7 @@ import { SchedulesModule } from '@/src/context/schedules/schedules.module';
 import { AiController } from './ai.controller';
 import { AiService } from './ai.service';
 import { AiProvider } from './providers/ai-provider';
-import { OpenAiProvider } from './providers/openai.provider';
+import { createAiProvider } from './providers/ai-provider.factory';
 import { AiRepository } from './repositories/ai.repository';
 import { MongoAiRepository } from './repositories/mongo-ai.repository';
 import { AiConversation, AiConversationSchema } from './schemas/ai-conversation.schema';
@@ -40,7 +41,7 @@ import { ScheduleChangesService } from './services/schedule-changes.service';
     AiToolsService,
     ScheduleChangesService,
     { provide: AiRepository, useClass: MongoAiRepository },
-    { provide: AiProvider, useClass: OpenAiProvider },
+    { provide: AiProvider, useFactory: createAiProvider, inject: [ConfigService] },
   ],
 })
 export class AiModule {}

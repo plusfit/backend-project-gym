@@ -32,7 +32,7 @@ const status = (code: number) => expect.objectContaining({ status: code });
 describe("AiService", () => {
   let context: ReturnType<typeof createScheduleContext>;
   let repository: InMemoryAiRepository;
-  let provider: { isConfigured: ReturnType<typeof vi.fn>; complete: ReturnType<typeof vi.fn> };
+  let provider: { name: string; model: string; isConfigured: ReturnType<typeof vi.fn>; complete: ReturnType<typeof vi.fn> };
   let env: Record<string, string>;
   let service: AiService;
 
@@ -41,7 +41,12 @@ describe("AiService", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     context = createScheduleContext();
     repository = new InMemoryAiRepository();
-    provider = { isConfigured: vi.fn(() => true), complete: vi.fn(async () => text("Hola")) };
+    provider = {
+      name: "gemini",
+      model: "test-model",
+      isConfigured: vi.fn(() => true),
+      complete: vi.fn(async () => text("Hola")),
+    };
     env = {};
     const changes = new ScheduleChangesService(
       context.schedulesService,
@@ -85,7 +90,12 @@ describe("AiService", () => {
         ["user", "hola"],
         ["assistant", "Hola"],
       ]);
-      expect(repository.messages[1].metrics).toMatchObject({ totalTokens: 15, toolsCalled: [] });
+      expect(repository.messages[1].metrics).toMatchObject({
+        provider: "gemini",
+        model: "test-model",
+        totalTokens: 15,
+        toolsCalled: [],
+      });
     });
 
     it("feeds tool results back to the model", async () => {
@@ -194,14 +204,17 @@ describe("AiService", () => {
     });
 
     it("answers 503 when the provider fails, gives the message back and keeps the error metric", async () => {
-      provider.complete.mockRejectedValue(new AiProviderError("RateLimitError:429"));
+      provider.complete.mockRejectedValue(new AiProviderError("rate_limited [RateLimitError:429]"));
 
       await expect(service.chat(CLIENT_ID, "hola")).rejects.toEqual(status(503));
 
       const history = await service.getHistory(CLIENT_ID);
       expect(history.usage.used).toBe(0);
       expect(history.messages).toEqual([]);
-      expect(repository.messages[0].metrics?.error).toBe("RateLimitError:429");
+      expect(repository.messages[0].metrics).toMatchObject({
+        provider: "gemini",
+        error: "rate_limited [RateLimitError:429]",
+      });
     });
   });
 

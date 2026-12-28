@@ -1,6 +1,7 @@
 export const DEFAULT_ASSISTANT_NAME = 'Asistente Plusfit';
 export const DEFAULT_DAILY_MESSAGE_LIMIT = 40;
 export const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 
 export const MAX_MESSAGE_LENGTH = 1000;
 /** Messages of the current conversation sent to the model as context. */

@@ -36,7 +36,7 @@ export const AI_TOOLS: AiToolDefinition[] = [
     description:
       'Horarios semanales habilitados con sus cupos libres, y los turnos actuales del cliente. Usala siempre para obtener los scheduleId antes de proponer cambios.',
     parameters: objectSchema({
-      day: { type: ['string', 'null'], enum: [...DAYS, null], description: 'Día, o null para toda la semana' },
+      day: { type: ['string', 'null'], enum: [...DAYS, null], description: 'Día. Por defecto, toda la semana' },
       onlyAvailable: { type: ['boolean', 'null'], description: 'true para ver solo horarios con cupo' },
     }),
   },

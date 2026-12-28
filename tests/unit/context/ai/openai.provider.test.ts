@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AiProviderError } from "../../../../src/context/ai/providers/ai-provider";
 import { OpenAiProvider } from "../../../../src/context/ai/providers/openai.provider";
+import { completion, createConfig, readRequest, respond } from "./provider-fakes";
 
 describe("OpenAiProvider", () => {
   const fetchMock = vi.fn();
@@ -16,10 +17,7 @@ describe("OpenAiProvider", () => {
     allowTools: true,
     timeoutMs: 1000,
   };
-  const createProvider = (env: Record<string, string>) =>
-    new OpenAiProvider({ get: (key: string) => env[key] } as never);
-  const respond = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const createProvider = (env: Record<string, string>) => new OpenAiProvider(createConfig(env));
 
   beforeEach(() => {
     nock.disableNetConnect();
@@ -29,6 +27,7 @@ describe("OpenAiProvider", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     nock.enableNetConnect();
   });
 
@@ -68,6 +67,35 @@ describe("OpenAiProvider", () => {
     expect(body.messages[2]).toEqual({ role: "tool", content: "{}", tool_call_id: "c1" });
   });
 
+  it("sends exactly the documented OpenAI parameters to the OpenAI URL", async () => {
+    vi.stubEnv("OPENAI_BASE_URL", "https://elsewhere.example/v1");
+    fetchMock.mockResolvedValue(respond(completion({ content: "ok" })));
+
+    await createProvider({ OPENAI_API_KEY: "openai-key", GEMINI_API_KEY: "gemini-key" }).complete({
+      ...request,
+      messages: [request.messages[0]],
+      allowTools: false,
+    });
+
+    const { url, headers, body } = readRequest(fetchMock.mock.calls[0]);
+    expect(url).toBe("https://api.openai.com/v1/chat/completions");
+    expect(headers.authorization).toBe("Bearer openai-key");
+    expect(JSON.stringify(headers)).not.toContain("gemini-key");
+    expect(body).toEqual({
+      model: "gpt-4o-mini",
+      messages: [{ role: "user", content: "secreto" }],
+      tools: [
+        {
+          type: "function",
+          function: { name: "t", description: "d", parameters: { type: "object" }, strict: true },
+        },
+      ],
+      tool_choice: "none",
+      max_completion_tokens: 1500,
+      store: false,
+    });
+  });
+
   it("does not retry and hides provider details", async () => {
     fetchMock.mockResolvedValue(respond({ error: { message: "bad: secreto" } }, 500));
 
@@ -76,7 +104,7 @@ describe("OpenAiProvider", () => {
       .catch((error_: unknown) => error_);
 
     expect(error).toBeInstanceOf(AiProviderError);
-    expect((error as AiProviderError).code).toBe("InternalServerError:500");
+    expect((error as AiProviderError).code).toBe("provider_unavailable [InternalServerError:500]");
     expect(String(error)).not.toContain("secreto");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

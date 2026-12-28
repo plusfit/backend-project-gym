@@ -3,6 +3,8 @@ export interface AiToolCall {
   name: string;
   /** Raw JSON produced by the model. Untrusted. */
   arguments: string;
+  /** Opaque provider data that must be sent back with this call. Never log or expose it. */
+  providerMetadata?: unknown;
 }
 
 export type AiProviderMessage =
@@ -41,6 +43,8 @@ export class AiProviderError extends Error {
 }
 
 export abstract class AiProvider {
+  abstract readonly name: string;
+  abstract readonly model: string;
   abstract isConfigured(): boolean;
   abstract complete(request: AiCompletionRequest): Promise<AiCompletion>;
 }

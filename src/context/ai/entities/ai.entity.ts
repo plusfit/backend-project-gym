@@ -15,6 +15,9 @@ export interface AiOperation extends AiRequestedOperation {
 }
 
 export interface AiTurnMetrics {
+  /** Absent in turns stored before the provider became configurable. */
+  provider?: string;
+  model?: string;
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
