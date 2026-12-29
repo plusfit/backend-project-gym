@@ -6,7 +6,7 @@ import { Model } from 'mongoose';
 import { EClientRole } from '@/src/context/shared/enums/clients-role.enum';
 
 import { ClientsService } from '../clients.service';
-import { ClientDocument } from '../schemas/client.schema';
+import type { ClientDocument } from '../schemas/client.schema';
 
 @Injectable()
 export class DailyDecrementService {
@@ -42,7 +42,7 @@ export class DailyDecrementService {
 			// Find all active clients
 			const activeClients = await this.clientModel.find({
 				disabled: { $ne: true }, // Only process active clients
-				role: { $ne: EClientRole.ADMIN } // Admins never consume available days
+				role: { $nin: [EClientRole.ADMIN, EClientRole.TRAINER] } // Admins and Trainers never consume available days
 			});
 
 			let decrementedCount = 0;
@@ -57,7 +57,7 @@ export class DailyDecrementService {
 				if (newDays < -15) {
 					// Client is more than 15 days overdue, disable automatically
 					this.logger.log(`Auto-disabling client ${client.userInfo?.name || client.email} as they are more than 15 days overdue.`);
-					await this.clientsService.toggleDisabled(client._id.toString(), true);
+					await this.clientsService.toggleDisabled((client._id as { toString(): string }).toString(), true);
 					autoDisabledCount++;
 				} else {
 					// Update the client's available days
@@ -100,7 +100,7 @@ export class DailyDecrementService {
 		try {
 			const filter: any = {
 				disabled: { $ne: true },
-				role: { $ne: EClientRole.ADMIN }
+				role: { $nin: [EClientRole.ADMIN, EClientRole.TRAINER] }
 			};
 
 			if (clientId) {
@@ -119,7 +119,7 @@ export class DailyDecrementService {
 
 				if (newDays < -15) {
 					this.logger.log(`Auto-disabling client ${client.userInfo?.name || client.email} via manual decrement.`);
-					await this.clientsService.toggleDisabled(client._id.toString(), true);
+					await this.clientsService.toggleDisabled((client._id as { toString(): string }).toString(), true);
 					autoDisabled++;
 				} else {
 					await this.clientModel.updateOne(

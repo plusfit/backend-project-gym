@@ -2,6 +2,11 @@ import { InternalRegisterAuthDto } from "@/src/context/auth/dto/internal-registe
 import { RegisterAuthDto } from "@/src/context/auth/dto/register-auth.dto";
 import { Client } from "@/src/context/clients/schemas/client.schema";
 
+export interface RefreshSession {
+	refreshToken: string;
+	role?: string;
+}
+
 export const AUTH_REPOSITORY = "AuthRepository";
 export abstract class AuthRepository {
 	abstract register(registerDto: RegisterAuthDto | InternalRegisterAuthDto): Promise<Client>;
@@ -11,6 +16,8 @@ export abstract class AuthRepository {
 	abstract saveRefreshToken(userId: string, refreshToken: string): Promise<void>;
 
 	abstract getRefreshToken(userId: string): Promise<string>;
+
+	abstract getRefreshSession(userId: string): Promise<RefreshSession | null>;
 
 	abstract updateUserInfo(userId: string, userInfo: any): Promise<any>;
 

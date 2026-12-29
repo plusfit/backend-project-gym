@@ -1,3 +1,5 @@
+import { PATH_METADATA } from "@nestjs/common/constants";
+import { Role } from "../constants/roles.constant";
 import {
 	CallHandler,
 	ExecutionContext,
@@ -12,6 +14,8 @@ import { map } from "rxjs/operators";
 export class ResponseInterceptor implements NestInterceptor {
 	intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
 		const response = context.switchToHttp().getResponse();
+		const hidePrices = context.switchToHttp().getRequest().user?.role === Role.Trainer
+			&& ["plans", "products", "clients"].includes(Reflect.getMetadata(PATH_METADATA, context.getClass()));
 
 		return next.handle().pipe(
 			map((data) => {
@@ -22,7 +26,9 @@ export class ResponseInterceptor implements NestInterceptor {
 				) {
 					return {
 						success: true,
-						data, // La respuesta original del servicio
+						data: hidePrices && data != null
+							? JSON.parse(JSON.stringify(data, (field, value) => field === "price" ? undefined : value))
+							: data,
 					};
 				}
 

@@ -1,7 +1,8 @@
+import { DashboardModule } from "../context/dashboard/dashboard.module";
 import {
-  MiddlewareConsumer,
+  type MiddlewareConsumer,
   Module,
-  NestModule,
+  type NestModule,
   RequestMethod,
 } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
@@ -78,6 +79,7 @@ import { AppConfigModule } from "../context/config/config.module";
     RewardsModule,
     FeedbackModule,
     PaymentsModule,
+    DashboardModule,
     NotificationsModule,
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
@@ -108,7 +110,7 @@ export class AppModule implements NestModule {
         { path: "clients/validate/ci/(.*)", method: RequestMethod.GET },
         { path: "api", method: RequestMethod.GET },
         { path: "api/(.*)", method: RequestMethod.GET },
-        { path: "auth/invitation-code/(.*)", method: RequestMethod.GET },
+        { path: "auth/invitation-code/validate/(.*)", method: RequestMethod.GET },
       )
       .forRoutes("*");
 

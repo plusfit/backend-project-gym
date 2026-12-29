@@ -31,6 +31,8 @@ import { NotificationsService } from "./notifications.service";
 import { InactivityCheckService } from "./services/inactivity-check.service";
 
 @ApiTags("notifications")
+@Roles(Role.Admin, Role.Trainer)
+@UseGuards(RolesGuard)
 @Controller("notifications")
 export class NotificationsController {
     constructor(
@@ -119,7 +121,7 @@ export class NotificationsController {
     })
     @ApiResponse({ status: 202, description: "Bulk processing started" })
     @ApiResponse({ status: 400, description: "No reachable recipients" })
-    @Roles(Role.Admin)
+    @Roles(Role.Admin, Role.Trainer)
     @UseGuards(RolesGuard)
     @HttpCode(HttpStatus.ACCEPTED)
     async bulkSend(@Body() bulkSendDto: BulkSendDto) {
@@ -132,7 +134,7 @@ export class NotificationsController {
     })
     @ApiResponse({ status: 201, description: "Test message queued" })
     @ApiResponse({ status: 400, description: "Invalid phone" })
-    @Roles(Role.Admin)
+    @Roles(Role.Admin, Role.Trainer)
     @UseGuards(RolesGuard)
     async testSend(@Body() testSendDto: TestSendDto) {
         return await this.notificationsService.testSend(testSendDto);

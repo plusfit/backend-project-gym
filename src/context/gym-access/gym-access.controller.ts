@@ -43,7 +43,7 @@ export class GymAccessController {
 	}
 
 	@Get("history")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Get gym access history with pagination and filters" })
 	@ApiResponse({ status: 200, description: "Paginated gym access history" })
@@ -52,7 +52,7 @@ export class GymAccessController {
 	}
 
 	@Get("stats")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Get gym access statistics with optional filters" })
 	@ApiResponse({ status: 200, description: "Access statistics (filtered or daily by default)" })
@@ -61,7 +61,7 @@ export class GymAccessController {
 	}
 
 	@Get("client/:cedula/history")
-	@Roles(Role.Admin)
+	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
 	@ApiOperation({ summary: "Get specific client access history" })
 	@ApiResponse({ status: 200, description: "Client-specific access history" })
