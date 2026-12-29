@@ -1,5 +1,6 @@
 import {
 	Body,
+	ForbiddenException,
 	Controller,
 	Delete,
 	Get,
@@ -48,7 +49,7 @@ export class PlansController {
 		type: CreatePlanDto,
 	})
 	@Post("create")
-	@Roles(Role.Admin, Role.Trainer)
+	@Roles(Role.Admin)
 	@UseGuards(RolesGuard)
 	create(@Body() createPlanDto: CreatePlanDto) {
 		this.logger.log("Creating a new Plan");
@@ -130,7 +131,10 @@ export class PlansController {
 	@Patch(":id")
 	@Roles(Role.Admin, Role.Trainer)
 	@UseGuards(RolesGuard)
-	async update(@Param("id") id: string, @Body() updatePlanDto: UpdatePlanDto) {
+	async update(@Param("id") id: string, @Body() updatePlanDto: UpdatePlanDto, @CurrentUser("role") role: string) {
+		if (role !== Role.Admin && "price" in updatePlanDto) {
+			throw new ForbiddenException("Solo administración puede modificar el precio");
+		}
 		this.logger.log(`Updating plan with ID: ${id}`);
 		const plan = await this.plansService.update(id, updatePlanDto);
 		if (!plan) {

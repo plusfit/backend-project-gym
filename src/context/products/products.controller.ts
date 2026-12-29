@@ -26,6 +26,7 @@ export class ProductsController {
 		type: [CreateProductDto],
 	})
 	@Post("create")
+	@Roles(Role.Admin)
 	createProduct(@Body() createProductDto: CreateProductDto): Promise<Product> {
 		this.logger.log("Creating a new Product");
 		return this.productsService.createProduct(createProductDto);

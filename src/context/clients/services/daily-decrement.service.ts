@@ -57,7 +57,7 @@ export class DailyDecrementService {
 				if (newDays < -15) {
 					// Client is more than 15 days overdue, disable automatically
 					this.logger.log(`Auto-disabling client ${client.userInfo?.name || client.email} as they are more than 15 days overdue.`);
-					await this.clientsService.toggleDisabled(client._id.toString(), true);
+					await this.clientsService.toggleDisabled((client._id as { toString(): string }).toString(), true);
 					autoDisabledCount++;
 				} else {
 					// Update the client's available days
@@ -119,7 +119,7 @@ export class DailyDecrementService {
 
 				if (newDays < -15) {
 					this.logger.log(`Auto-disabling client ${client.userInfo?.name || client.email} via manual decrement.`);
-					await this.clientsService.toggleDisabled(client._id.toString(), true);
+					await this.clientsService.toggleDisabled((client._id as { toString(): string }).toString(), true);
 					autoDisabled++;
 				} else {
 					await this.clientModel.updateOne(
