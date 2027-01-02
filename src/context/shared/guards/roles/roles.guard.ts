@@ -9,6 +9,7 @@ import { ConfigService } from "@nestjs/config";
 import { Reflector } from "@nestjs/core";
 import jwt from "jsonwebtoken";
 
+import { normalizeRole } from "@/src/context/shared/constants/roles.constant";
 import { ROLES_KEY } from "@/src/context/shared/guards/roles/roles.decorator";
 
 @Injectable()
@@ -28,9 +29,8 @@ export class RolesGuard implements CanActivate {
 		const req = context.switchToHttp().getRequest();
 		const token = this.extractTokenFromRequest(req);
 		const decoded = this.verifyToken(token);
-		req.user = decoded;
-
-		const userRole = decoded?.role; //del token obtengo el rol del usuario
+		const userRole = normalizeRole(decoded?.role); //del token obtengo el rol del usuario
+		req.user = { ...decoded, role: userRole };
 
 		if (!userRole) {
 			throw new ForbiddenException("Rol de usuario no encontrado");

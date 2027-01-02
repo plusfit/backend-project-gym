@@ -19,6 +19,7 @@ import { LoginAuthDto } from "@/src/context/auth/dto/login-auth.dto";
 import { RefreshTokenAuthDto } from "@/src/context/auth/dto/refresh-token-auth-dto";
 import { RegisterAuthDto } from "@/src/context/auth/dto/register-auth.dto";
 import { AUTH_REPOSITORY } from "@/src/context/auth/repositories/auth.repository";
+import { normalizeRole } from "@/src/context/shared/constants/roles.constant";
 import { toTitleCase } from "@/src/context/shared/utils/string.utils";
 
 import { ClientsService } from "../clients/clients.service";
@@ -232,8 +233,11 @@ export class AuthService {
     }
     const refreshExpiresIn = this.configService.get("JWT_REFRESH_EXPIRES_IN");
 
+    const role = normalizeRole(payload.role);
+
     const tokenPayload = {
       ...payload,
+      role,
       createdAt: Date.now(),
     };
 
@@ -243,6 +247,7 @@ export class AuthService {
 
     const refreshTokenPayload = {
       ...payload,
+      role,
       createdAt: Date.now(),
     };
 

@@ -17,7 +17,7 @@ import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { ClientsService } from "@/src/context/clients/clients.service";
 import { GetClientsDto } from "@/src/context/clients/dto/get-clients.dto";
 import { UpdateClientDto } from "@/src/context/clients/dto/update-client.dto";
-import { Role } from "@/src/context/shared/constants/roles.constant";
+import { normalizeRole, Role } from "@/src/context/shared/constants/roles.constant";
 import { EClientRole } from "@/src/context/shared/enums/clients-role.enum";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
 import {
@@ -246,7 +246,8 @@ export class ClientsController {
       );
 
       if (updateClientDto.role !== undefined) {
-        const currentRole = targetClient?.role ?? EClientRole.CLIENT;
+        const currentRole =
+          normalizeRole(targetClient?.role) ?? EClientRole.CLIENT;
         if (updateClientDto.role !== currentRole) {
           throw new ForbiddenException(
             "Solo un administrador puede asignar o cambiar roles",

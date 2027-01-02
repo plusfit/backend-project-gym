@@ -178,16 +178,22 @@ describe("RolesGuard", () => {
 		expect(guard.canActivate(adminCtx)).toBe(true);
 	});
 
-	it("rejects legacy 'Client' role on standardized Admin/Trainer/User routes", () => {
+	it("treats the legacy 'Client' role as User, never as staff", () => {
 		const guard = createGuard();
 		const legacyToken = signToken({ _id: "legacy-1", role: "Client" });
-		const ctx = createExecutionContext(
-			MixedController.prototype.clientAllowed,
-			MixedController,
-			{ headers: { authorization: `Bearer ${legacyToken}` } },
-		);
+		const request: Record<string, unknown> = {
+			headers: { authorization: `Bearer ${legacyToken}` },
+		};
+		const contextFor = (handler: unknown) =>
+			createExecutionContext(handler as never, MixedController, request);
 
-		expect(() => guard.canActivate(ctx)).toThrow(ForbiddenException);
+		expect(
+			guard.canActivate(contextFor(MixedController.prototype.clientAllowed)),
+		).toBe(true);
+		expect(request.user).toMatchObject({ _id: "legacy-1", role: Role.User });
+		expect(() =>
+			guard.canActivate(contextFor(MixedController.prototype.staffOnly)),
+		).toThrow(ForbiddenException);
 	});
 
 	it("supports query ?token= fallback for SSE endpoints (allows Admin/Trainer, rejects User)", () => {
