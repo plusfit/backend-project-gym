@@ -5,7 +5,7 @@ import {
 	NestInterceptor,
 } from "@nestjs/common";
 import { HttpStatus } from "@nestjs/common";
-import { PATH_METADATA } from "@nestjs/common/constants";
+import { PATH_METADATA } from "@nestjs/common/constants.js";
 import { Observable } from "rxjs";
 import { map } from "rxjs/operators";
 
