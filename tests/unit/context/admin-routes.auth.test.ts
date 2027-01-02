@@ -146,11 +146,12 @@ describe("Admin-only routes", () => {
     expect(serviceCalls()).toBe(0);
   });
 
-  it("leaves the other legacy /notifications routes as they were (follow-up)", async () => {
+  it("rejects client tokens on the other legacy /notifications routes with 403", async () => {
     const response = await call(
       { method: "PATCH", url: `/notifications/${NOTIFICATION}`, payload: {}, admin: 200 },
       tokenFor("User"),
     );
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode).toBe(403);
+    expect(serviceCalls()).toBe(0);
   });
 });

@@ -128,6 +128,12 @@ function runGuardForRoute(
 describe("Controller role metadata matrix", () => {
 	// Strictly Admin-only: Payments, Config, Organizations, Invitation-code config, Schedule config, Client password
 	const adminOnlyRoutes: Array<[ControllerClass, string]> = [
+		// Notification tracking and last contact
+		[NotificationsController, "findAll"],
+		[NotificationsController, "markSent"],
+		[NotificationsController, "undoSent"],
+		[NotificationsController, "checkInactivity"],
+		[ClientsController, "getLastContact"],
 		// Auth (configuration / invitation-code management)
 		[AuthController, "generateInvitationCode"],
 		[AuthController, "getCurrentInvitationCode"],
@@ -194,14 +200,12 @@ describe("Controller role metadata matrix", () => {
 		[GymAccessController, "getClientHistory"],
 		// Notifications
 		[NotificationsController, "create"],
-		[NotificationsController, "findAll"],
 		[NotificationsController, "bulkUpload"],
 		[NotificationsController, "bulkSend"],
 		[NotificationsController, "testSend"],
 		[NotificationsController, "getBulkStatus"],
 		[NotificationsController, "update"],
 		[NotificationsController, "remove"],
-		[NotificationsController, "checkInactivity"],
 		[NotificationsController, "deleteOldNotifications"],
 		// WhatsApp (Notifications bulk-send workflow)
 		[WhatsAppController, "getStatus"],
@@ -351,7 +355,7 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			updateAvatar: vi.fn().mockResolvedValue({ _id: "user-a" }),
 			validateClientPassword: vi.fn().mockResolvedValue(true),
 		};
-		const controller = new ClientsController(clientsService as never);
+		const controller = new ClientsController(clientsService as never, {} as never);
 
 		expect(() => controller.findOne("user-b", userA)).toThrow(ForbiddenException);
 		expect(() => controller.findOne("user-a", userA)).not.toThrow();
@@ -389,7 +393,7 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			toggleDisabled: vi.fn().mockResolvedValue({ _id: "user-a", disabled: true }),
 			remove: vi.fn().mockResolvedValue({ deleted: true }),
 		};
-		const controller = new ClientsController(clientsService as never);
+		const controller = new ClientsController(clientsService as never, {} as never);
 
 		// POST /clients/create: Trainer cannot create Admin or Trainer, but can create User
 		expect(() =>
@@ -1189,7 +1193,7 @@ describe("Controller ownership and Trainer privilege escalation protections", ()
 			toggleDisabled: vi.fn().mockResolvedValue({ disabled: true }),
 			remove: vi.fn().mockResolvedValue({ deleted: true }),
 		};
-		const controller = new ClientsController(clientsService as never);
+		const controller = new ClientsController(clientsService as never, {} as never);
 
 		// Admin promotes User -> Trainer and demotes Trainer -> User
 		await expect(
