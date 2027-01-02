@@ -40,6 +40,12 @@ import { UpdateAvatarDto } from "./dto/update-avatar.dto";
 import { ValidatePasswordDto } from "./dto/validate-password.dto";
 import type { ClientFilters } from "./interfaces/clients.interface";
 
+/**
+ * All a member may send to PATCH /clients/:id, and all the client app sends.
+ * Identity (email, CI), password and profile data are changed by staff.
+ */
+const SELF_EDITABLE_FIELDS = ["isOnboardingCompleted"];
+
 @ApiTags("clients")
 @Controller("clients")
 export class ClientsController {
@@ -224,19 +230,13 @@ export class ClientsController {
     }
 
     if (!isStaffRole(user?.role)) {
-      const restrictedFields: Array<keyof UpdateClientDto> = [
-        "role",
-        "planId",
-        "routineId",
-        "availablePoints",
-        "refreshToken",
-      ];
-      const hasRestrictedField = restrictedFields.some(
-        (field) => updateClientDto[field] !== undefined,
+      const hasRestrictedField = Object.entries(updateClientDto).some(
+        ([field, value]) =>
+          value !== undefined && !SELF_EDITABLE_FIELDS.includes(field),
       );
       if (hasRestrictedField) {
         throw new ForbiddenException(
-          "No tienes permiso para modificar campos administrativos",
+          "No tienes permiso para modificar estos datos",
         );
       }
     } else if (user?.role !== Role.Admin) {
