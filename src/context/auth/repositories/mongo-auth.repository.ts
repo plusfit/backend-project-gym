@@ -3,8 +3,15 @@ import { Model } from "mongoose";
 
 import { InternalRegisterAuthDto } from "@/src/context/auth/dto/internal-register-auth.dto";
 import { RegisterAuthDto } from "@/src/context/auth/dto/register-auth.dto";
-import { AuthRepository } from "@/src/context/auth/repositories/auth.repository";
+import {
+	AuthRepository,
+	type RefreshSession,
+} from "@/src/context/auth/repositories/auth.repository";
 import { Client } from "@/src/context/clients/schemas/client.schema";
+import {
+	applySafeClientUpdate,
+	buildUserInfoDotSet,
+} from "@/src/context/clients/utils/sanitize-client.util";
 
 export class MongoAuthRepository implements AuthRepository {
 	constructor(
@@ -19,9 +26,23 @@ export class MongoAuthRepository implements AuthRepository {
 	async getRefreshToken(userId: string): Promise<string> {
 		const user = await this.clientModel
 			.findById(userId)
-			.select("refreshToken")
+			.select("+refreshToken")
 			.exec();
 		return user?.refreshToken || "";
+	}
+
+	async getRefreshSession(userId: string): Promise<RefreshSession | null> {
+		const user = await this.clientModel
+			.findById(userId)
+			.select("+refreshToken role")
+			.exec();
+		if (!user) {
+			return null;
+		}
+		return {
+			refreshToken: user.refreshToken || "",
+			role: user.role,
+		};
 	}
 
 	async register(registerDto: RegisterAuthDto | InternalRegisterAuthDto): Promise<Client> {
@@ -69,11 +90,12 @@ export class MongoAuthRepository implements AuthRepository {
 
 	async updateUserInfo(userId: string, userInfo: any): Promise<Client> {
 		try {
-			const updatedClient = await this.clientModel.findByIdAndUpdate(
+			const dotFields = buildUserInfoDotSet(userInfo || {});
+			const updatedClient = await applySafeClientUpdate<Client>(
+				this.clientModel,
 				userId,
-				{ $set: { userInfo } },
-				{ new: true }
-			).exec();
+				{ $set: dotFields },
+			);
 
 			if (!updatedClient) {
 				throw new Error(`User with ID ${userId} not found`);

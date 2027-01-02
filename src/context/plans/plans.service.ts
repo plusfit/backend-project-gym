@@ -149,19 +149,21 @@ export class PlansService {
 
 		// Filtrar clientes asignables
 		const assignableClients = clients.filter((client: any) => {
+			const clientDoc = client._doc ?? client;
 			const planDays = client.plan?.days || 0;
 			const assignedDays =
 				client.assignedSchedules?.map((s: any) => s.day) || [];
-			const hourClients = hour._doc.clients || [];
+			const hourDoc = hour?._doc ?? hour;
+			const hourClients = hourDoc?.clients || [];
 
 			// Permitir 6 horarios para planes de 5 días, y plan.days para el resto
 			const maxAllowedSchedules = planDays === 5 ? 6 : planDays;
 
 			return (
 				assignedDays.length < maxAllowedSchedules &&
-				client._doc.role === "User" &&
-				client._doc.disabled === false &&
-				!hourClients.includes(client._doc._id)
+				clientDoc.role === "User" &&
+				clientDoc.disabled === false &&
+				!hourClients.includes(clientDoc._id)
 			);
 		});
 
@@ -177,12 +179,15 @@ export class PlansService {
 		const paginatedClients = assignableClients.slice(offset, offset + limit);
 
 		return {
-			data: paginatedClients.map((client: any) => ({
-				_id: client._doc._id,
-				name: client._doc.userInfo.name,
-				CI: client._doc.userInfo.CI,
-				email: client._doc.email,
-			})),
+			data: paginatedClients.map((client: any) => {
+				const clientDoc = client._doc ?? client;
+				return {
+					_id: clientDoc._id,
+					name: clientDoc.userInfo?.name,
+					CI: clientDoc.userInfo?.CI,
+					email: clientDoc.email,
+				};
+			}),
 			total, // Total de clientes asignables
 			page: page, // Página actual
 			limit, // Límite por página

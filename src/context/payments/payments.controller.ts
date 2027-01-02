@@ -96,6 +96,8 @@ export class PaymentsController {
     }
 
     @Delete(':id')
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
     @HttpCode(HttpStatus.OK)
     async delete(@Param('id') id: string) {
         const result = await this.paymentsService.delete(id);
