@@ -143,6 +143,9 @@ describe("Controller role metadata matrix", () => {
 		[OrganizationsController, "findOne"],
 		[OrganizationsController, "update"],
 		[OrganizationsController, "remove"],
+		// Creating plans and products requires setting a price.
+		[PlansController, "create"],
+		[ProductsController, "createProduct"],
 		// Payments
 		[PaymentsController, "create"],
 		[PaymentsController, "findAll"],
@@ -208,7 +211,6 @@ describe("Controller role metadata matrix", () => {
 		[OnboardingController, "findAll"],
 		[OnboardingController, "remove"],
 		// Plans
-		[PlansController, "create"],
 		[PlansController, "getPlans"],
 		[PlansController, "findAssignableClientsBasedOnPlan"],
 		[PlansController, "update"],
@@ -216,7 +218,6 @@ describe("Controller role metadata matrix", () => {
 		[PlansController, "findClientsByPlanId"],
 		[PlansController, "assignPlanToUser"],
 		// Products
-		[ProductsController, "createProduct"],
 		[ProductsController, "getProducts"],
 		// Rewards
 		[RewardsController, "create"],

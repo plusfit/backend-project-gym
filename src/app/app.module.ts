@@ -1,3 +1,4 @@
+import { DashboardModule } from "../context/dashboard/dashboard.module";
 import {
   type MiddlewareConsumer,
   Module,
@@ -78,6 +79,7 @@ import { AppConfigModule } from "../context/config/config.module";
     RewardsModule,
     FeedbackModule,
     PaymentsModule,
+    DashboardModule,
     NotificationsModule,
     MongooseModule.forRootAsync({
       imports: [ConfigModule],

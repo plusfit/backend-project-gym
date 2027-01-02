@@ -93,7 +93,7 @@ export class MongoGymAccessRepository extends GymAccessRepository {
 		const baseQuery = this.buildStatsFilterQuery(filters);
 
 		// If no filters are applied, show today's stats by default
-		const shouldShowTodayByDefault = !filters || (!filters.cedula && !filters.clientName && filters.successful === undefined);
+		const shouldShowTodayByDefault = !filters || (!filters.startDate && !filters.endDate && !filters.cedula && !filters.clientName && filters.successful === undefined);
 		const defaultQuery = shouldShowTodayByDefault ? { ...baseQuery, accessDay: this.formatDateAsAccessDay(today) } : baseQuery;
 
 		const todayAccessDay = this.formatDateAsAccessDay(today);
@@ -176,12 +176,12 @@ export class MongoGymAccessRepository extends GymAccessRepository {
 
 			if (filters.startDate) {
 				// accessDay >= startDate (string comparison works for YYYY-MM-DD format)
-				dateQuery.$gte = filters.startDate;
+				dateQuery.$gte = filters.startDate.slice(0, 10);
 			}
 
 			if (filters.endDate) {
 				// accessDay <= endDate (string comparison works for YYYY-MM-DD format)
-				dateQuery.$lte = filters.endDate;
+				dateQuery.$lte = filters.endDate.slice(0, 10);
 			}
 
 			query.accessDay = dateQuery;
@@ -214,12 +214,12 @@ export class MongoGymAccessRepository extends GymAccessRepository {
 
 			if (filters.startDate) {
 				// accessDay >= startDate (string comparison works for YYYY-MM-DD format)
-				dateQuery.$gte = filters.startDate;
+				dateQuery.$gte = filters.startDate.slice(0, 10);
 			}
 
 			if (filters.endDate) {
 				// accessDay <= endDate (string comparison works for YYYY-MM-DD format)
-				dateQuery.$lte = filters.endDate;
+				dateQuery.$lte = filters.endDate.slice(0, 10);
 			}
 
 			query.accessDay = dateQuery;
