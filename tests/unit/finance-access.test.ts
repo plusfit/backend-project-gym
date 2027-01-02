@@ -1,9 +1,10 @@
 import { firstValueFrom, of } from "rxjs";
 import { expect, it, vi } from "vitest";
+
+import { DashboardController } from "../../src/context/dashboard/dashboard.module";
 import { PlansController } from "../../src/context/plans/plans.controller";
 import { ProductsController } from "../../src/context/products/products.controller";
 import { ResponseInterceptor } from "../../src/context/shared/interceptors/response-success.interceptor";
-import { DashboardController } from "../../src/context/dashboard/dashboard.module";
 
 it.each([PlansController, ProductsController])("oculta precios anidados solo al entrenador en %s", async (controller) => {
   const source = { data: [{ name: "Ejemplo", price: 1500 }] };

@@ -1,15 +1,16 @@
-import { dashboardPeriod } from "./dashboard-period";
-import { CurrentUser } from "../shared/guards/roles/current-user.decorator";
-import { Header, BadRequestException, Controller, Get, Module, Query, UseGuards } from "@nestjs/common";
+import { BadRequestException, Controller, Get, Header, Module, Query, UseGuards } from "@nestjs/common";
 import { MongooseModule } from "@nestjs/mongoose";
+
 import { ClientSchema } from "../clients/schemas/client.schema";
-import { RoutineSchema } from "../routines/schemas/routine.schema";
-import { PaymentSchema } from "../payments/schemas/payment.schema";
 import { GymAccessSchema } from "../gym-access/schemas/gym-access.schema";
+import { PaymentSchema } from "../payments/schemas/payment.schema";
+import { RoutineSchema } from "../routines/schemas/routine.schema";
 import { Role } from "../shared/constants/roles.constant";
+import { CurrentUser } from "../shared/guards/roles/current-user.decorator";
 import { Roles } from "../shared/guards/roles/roles.decorator";
 import { RolesGuard } from "../shared/guards/roles/roles.guard";
 import { DashboardService } from "./dashboard.service";
+import { dashboardPeriod } from "./dashboard-period";
 
 @Controller("dashboard")
 export class DashboardController {

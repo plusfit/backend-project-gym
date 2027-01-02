@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { dashboardPeriod } from "../../src/context/dashboard/dashboard-period";
+
 import { DashboardService } from "../../src/context/dashboard/dashboard.service";
+import { dashboardPeriod } from "../../src/context/dashboard/dashboard-period";
 
 it("agrupa el período solicitado y completa los meses sin pagos", async () => {
   const clients = { aggregate: vi.fn().mockResolvedValue([{ counts: [], top: [] }]) };

@@ -1,5 +1,3 @@
-import { PATH_METADATA } from "@nestjs/common/constants";
-import { Role } from "../constants/roles.constant";
 import {
 	CallHandler,
 	ExecutionContext,
@@ -7,8 +5,11 @@ import {
 	NestInterceptor,
 } from "@nestjs/common";
 import { HttpStatus } from "@nestjs/common";
+import { PATH_METADATA } from "@nestjs/common/constants";
 import { Observable } from "rxjs";
 import { map } from "rxjs/operators";
+
+import { Role } from "../constants/roles.constant";
 
 @Injectable()
 export class ResponseInterceptor implements NestInterceptor {

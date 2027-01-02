@@ -1,8 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
+import { Model } from "mongoose";
+
 import { Role } from "../shared/constants/roles.constant";
 import type { dashboardPeriod } from "./dashboard-period";
-import { Model } from "mongoose";
 
 @Injectable()
 export class DashboardService {

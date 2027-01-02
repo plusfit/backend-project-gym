@@ -1,4 +1,3 @@
-import { DashboardModule } from "../context/dashboard/dashboard.module";
 import {
   type MiddlewareConsumer,
   Module,
@@ -33,6 +32,7 @@ import { LoggerMiddleware } from "../app/middlewares/logger.middleware" //"@/app
 import { CategoriesModule } from "../context/categories/categories.module";
 // import { AuthMiddleware } from "../context/auth/middlewares/auth.middleware";
 import { AppConfigModule } from "../context/config/config.module";
+import { DashboardModule } from "../context/dashboard/dashboard.module";
 
 @Module({
   imports: [
