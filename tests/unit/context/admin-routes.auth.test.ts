@@ -23,30 +23,30 @@ const NOTIFICATION = "64e000000000000000000001";
 const tokenFor = (role: string) =>
   jwt.sign({ _id: "64b0000000000000000000f1", role, userInfo: { name: "Ana Staff" } }, SECRET);
 
-type Endpoint = { method: "GET" | "POST" | "PATCH"; url: string; payload?: object; admin: number };
+type Endpoint = { method: "GET" | "POST" | "PATCH"; url: string; payload?: object; admin: number; trainer?: boolean };
 
-/** Every admin-only route this PR adds or guards. */
+/** Admin routes of the notification screens; `trainer` marks the ones a Trainer may also use. */
 const ADMIN_ROUTES: Endpoint[] = [
   {
     method: "POST",
-    url: "/notification-campaigns",
+    trainer: true, url: "/notification-campaigns",
     payload: { title: "Evento", reason: "special_event", messageTemplate: "Hola {nombre}", clientIds: [CLIENT] },
     admin: 201,
   },
-  { method: "GET", url: "/notification-campaigns", admin: 200 },
-  { method: "GET", url: `/notification-campaigns/${CAMPAIGN}`, admin: 200 },
-  { method: "POST", url: `/notification-campaigns/${CAMPAIGN}/recipients`, payload: { clientIds: [CLIENT] }, admin: 200 },
-  { method: "POST", url: `/notification-campaigns/${CAMPAIGN}/recipients/${RECIPIENT}/remove`, admin: 200 },
-  { method: "POST", url: `/notification-campaigns/${CAMPAIGN}/recipients/${RECIPIENT}/restore`, admin: 200 },
-  { method: "POST", url: `/notification-campaigns/${CAMPAIGN}/recipients/${RECIPIENT}/mark-sent`, admin: 200 },
-  { method: "POST", url: `/notification-campaigns/${CAMPAIGN}/recipients/${RECIPIENT}/undo-sent`, admin: 200 },
-  { method: "POST", url: `/notification-campaigns/${CAMPAIGN}/close`, admin: 200 },
-  { method: "POST", url: `/notification-campaigns/${CAMPAIGN}/reopen`, admin: 200 },
+  { method: "GET", trainer: true, url: "/notification-campaigns", admin: 200 },
+  { method: "GET", trainer: true, url: `/notification-campaigns/${CAMPAIGN}`, admin: 200 },
+  { method: "POST", trainer: true, url: `/notification-campaigns/${CAMPAIGN}/recipients`, payload: { clientIds: [CLIENT] }, admin: 200 },
+  { method: "POST", trainer: true, url: `/notification-campaigns/${CAMPAIGN}/recipients/${RECIPIENT}/remove`, admin: 200 },
+  { method: "POST", trainer: true, url: `/notification-campaigns/${CAMPAIGN}/recipients/${RECIPIENT}/restore`, admin: 200 },
+  { method: "POST", trainer: true, url: `/notification-campaigns/${CAMPAIGN}/recipients/${RECIPIENT}/mark-sent`, admin: 200 },
+  { method: "POST", trainer: true, url: `/notification-campaigns/${CAMPAIGN}/recipients/${RECIPIENT}/undo-sent`, admin: 200 },
+  { method: "POST", trainer: true, url: `/notification-campaigns/${CAMPAIGN}/close`, admin: 200 },
+  { method: "POST", trainer: true, url: `/notification-campaigns/${CAMPAIGN}/reopen`, admin: 200 },
   { method: "GET", url: "/notifications?status=PENDING", admin: 200 },
   { method: "POST", url: `/notifications/${NOTIFICATION}/mark-sent`, admin: 200 },
   { method: "POST", url: `/notifications/${NOTIFICATION}/undo-sent`, admin: 200 },
   { method: "POST", url: "/notifications/check-inactivity", admin: 201 },
-  { method: "GET", url: `/clients/${CLIENT}/last-contact`, admin: 200 },
+  { method: "GET", trainer: true, url: `/clients/${CLIENT}/last-contact`, admin: 200 },
 ];
 
 const stub = (...methods: string[]) =>
@@ -81,7 +81,7 @@ class AdminRoutesTestModule implements NestModule {
   }
 }
 
-describe("Admin-only routes", () => {
+describe("Staff notification routes", () => {
   let app: NestFastifyApplication;
 
   beforeAll(async () => {
@@ -129,6 +129,12 @@ describe("Admin-only routes", () => {
         expect(response.json().message).toBe("El usuario no tiene el rol requerido");
       }
       expect(serviceCalls()).toBe(0);
+    });
+
+    it(`${name}: ${endpoint.trainer ? endpoint.admin : 403} for a trainer token`, async () => {
+      const response = await call(endpoint, tokenFor("Trainer"));
+      expect(response.statusCode).toBe(endpoint.trainer ? endpoint.admin : 403);
+      expect(serviceCalls()).toBe(endpoint.trainer ? 1 : 0);
     });
 
     it(`${name}: ${endpoint.admin} for an admin token`, async () => {

@@ -1,6 +1,7 @@
 import {
     BadRequestException,
     ConflictException,
+    ForbiddenException,
     Inject,
     Injectable,
     Logger,
@@ -61,6 +62,13 @@ import {
 import { RecipientAction, RecipientStatus } from "./schemas/campaign-recipient.schema";
 
 export const CAMPAIGN_CLOSED_MESSAGE = "Campaign is closed";
+export const PAYMENT_CAMPAIGN_FORBIDDEN_MESSAGE = "Solo un administrador puede crear campañas de pagos pendientes";
+
+/**
+ * Sent recipients read per client when payment campaigns must be skipped to
+ * find the last contact. Two are enough when nothing is skipped.
+ */
+const LAST_CONTACT_LOOKBACK = 1000;
 
 export type AutomaticReason = keyof typeof AUTOMATIC_CAMPAIGN_DEFAULTS;
 
@@ -136,14 +144,30 @@ export function toWaLink(phone: string, message: string): string {
     return `https://wa.me/${phone.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`;
 }
 
-function toCampaignView(campaign: CampaignRecord, counts?: CampaignCounts): CampaignView {
+/** A campaign whose recipients are overdue clients: being in it tells their payment status. */
+function isPaymentCampaign({ reason, filters }: Pick<CampaignRecord, "reason" | "filters">): boolean {
+    return reason === CampaignReason.OVERDUE_PAYMENT || filters?.overdue === true;
+}
+
+function toFiltersView(filters: CampaignFilters | null, canSeePayments: boolean): CampaignFilters | null {
+    if (!filters || canSeePayments) return filters ?? null;
+    const visible = { ...filters };
+    delete visible.overdue;
+    return visible;
+}
+
+function toCampaignView(
+    campaign: CampaignRecord,
+    counts: CampaignCounts | undefined,
+    canSeePayments: boolean,
+): CampaignView {
     return {
         id: String(campaign._id),
         title: campaign.title,
         reason: campaign.reason,
         messageTemplate: campaign.messageTemplate,
         source: campaign.source,
-        filters: campaign.filters ?? null,
+        filters: toFiltersView(campaign.filters, canSeePayments),
         periodKey: campaign.periodKey ?? null,
         status: campaign.status,
         createdBy: campaign.createdBy ?? null,
@@ -189,6 +213,12 @@ export function clientQueryForFilters(filters: CampaignFilters) {
     });
 }
 
+/**
+ * `canSeePayments` is false for a Trainer: payment campaigns then do not exist
+ * (404 by id, absent from lists), cannot be created, and the responses carry no
+ * payment data. The controller always passes it; the automatic generators
+ * act for the system and see everything.
+ */
 @Injectable()
 export class NotificationCampaignsService {
     private readonly logger = new Logger(NotificationCampaignsService.name);
@@ -200,7 +230,15 @@ export class NotificationCampaignsService {
         private readonly clientModel: Model<any>,
     ) {}
 
-    async create(dto: CreateCampaignDto, actor: CampaignActor): Promise<CreateCampaignResponse> {
+    async create(
+        dto: CreateCampaignDto,
+        actor: CampaignActor,
+        canSeePayments = true,
+    ): Promise<CreateCampaignResponse> {
+        if (!canSeePayments && isPaymentCampaign({ reason: dto.reason, filters: dto.filters ?? null })) {
+            throw new ForbiddenException(PAYMENT_CAMPAIGN_FORBIDDEN_MESSAGE);
+        }
+
         const hasFilters = dto.filters !== undefined;
         const hasClientIds = dto.clientIds !== undefined;
         if (hasFilters === hasClientIds) {
@@ -227,33 +265,39 @@ export class NotificationCampaignsService {
         });
 
         const { skipped } = await this.insertResolved(campaign, requestedIds, clients, actor, new Date());
-        return { campaign: await this.withCounts(campaign), skipped };
+        return { campaign: await this.withCounts(campaign, canSeePayments), skipped };
     }
 
-    async list(query: CampaignListQuery): Promise<{ items: CampaignView[] }> {
-        const campaigns = await this.repository.findCampaigns(toCampaignListFilters(query));
+    async list(query: CampaignListQuery, canSeePayments = true): Promise<{ items: CampaignView[] }> {
+        const found = await this.repository.findCampaigns(toCampaignListFilters(query));
+        const campaigns = canSeePayments ? found : found.filter((campaign) => !isPaymentCampaign(campaign));
         const counts = await this.countsFor(campaigns.map((campaign) => String(campaign._id)));
         return {
-            items: campaigns.map((campaign) => toCampaignView(campaign, counts.get(String(campaign._id)))),
+            items: campaigns.map((campaign) =>
+                toCampaignView(campaign, counts.get(String(campaign._id)), canSeePayments),
+            ),
         };
     }
 
-    async detail(id: string): Promise<CampaignDetail> {
-        const campaign = await this.findCampaign(id);
+    async detail(id: string, canSeePayments = true): Promise<CampaignDetail> {
+        const campaign = await this.findCampaign(id, canSeePayments);
         const recipients = await this.repository.findRecipients(id);
         const clientIds = [...new Set(recipients.map((recipient) => String(recipient.clientId)))];
 
         const [clients, latestSent, counts] = await Promise.all([
             this.findClients(clientIds),
             // Two per client are enough: when the newest is the recipient itself, the second is the answer.
-            this.repository.findLatestSent(clientIds, 2),
+            this.repository.findLatestSent(clientIds, canSeePayments ? 2 : LAST_CONTACT_LOOKBACK),
             this.countsFor([id]),
         ]);
         const clientsById = new Map(clients.map((client: any) => [String(client._id), client]));
+        const sentCampaigns = await this.repository.findCampaignsByIds([
+            ...new Set(latestSent.map((sent) => sent.campaignId)),
+        ]);
         const titleById = new Map(
-            (await this.repository.findCampaignsByIds([...new Set(latestSent.map((sent) => sent.campaignId))])).map(
-                (other) => [String(other._id), other.title],
-            ),
+            sentCampaigns
+                .filter((other) => canSeePayments || !isPaymentCampaign(other))
+                .map((other) => [String(other._id), other.title]),
         );
 
         const details: RecipientDetail[] = recipients.map((record) => {
@@ -261,7 +305,10 @@ export class NotificationCampaignsService {
             const client = clientsById.get(recipient.clientId);
             const message = interpolateName(campaign.messageTemplate, recipient.name);
             const other = latestSent.find(
-                (sent) => sent.clientId === recipient.clientId && sent.recipientId !== recipient.id,
+                (sent) =>
+                    sent.clientId === recipient.clientId &&
+                    sent.recipientId !== recipient.id &&
+                    (canSeePayments || titleById.has(sent.campaignId)),
             );
 
             return {
@@ -269,10 +316,12 @@ export class NotificationCampaignsService {
                 message,
                 waLink: toWaLink(recipient.phone, message),
                 flags: {
-                    hasPaid:
-                        campaign.reason === CampaignReason.OVERDUE_PAYMENT &&
-                        Boolean(client) &&
-                        (client.availableDays ?? 0) > 0,
+                    ...(canSeePayments && {
+                        hasPaid:
+                            campaign.reason === CampaignReason.OVERDUE_PAYMENT &&
+                            Boolean(client) &&
+                            (client.availableDays ?? 0) > 0,
+                    }),
                     disabled: !client || client.disabled === true,
                     lastContact: other
                         ? {
@@ -285,20 +334,30 @@ export class NotificationCampaignsService {
             };
         });
 
-        return { campaign: toCampaignView(campaign, counts.get(id)), recipients: details };
+        return { campaign: toCampaignView(campaign, counts.get(id), canSeePayments), recipients: details };
     }
 
     /** Adds clients to the campaign. Idempotent: clients already in it are left as they are. */
-    async addRecipients(id: string, clientIds: string[], actor: CampaignActor): Promise<AddRecipientsResponse> {
-        const campaign = await this.findOpenCampaign(id);
+    async addRecipients(
+        id: string,
+        clientIds: string[],
+        actor: CampaignActor,
+        canSeePayments = true,
+    ): Promise<AddRecipientsResponse> {
+        const campaign = await this.findOpenCampaign(id, canSeePayments);
         const uniqueIds = [...new Set(clientIds)];
         const clients = await this.findClients(uniqueIds);
         const { skipped } = await this.insertResolved(campaign, uniqueIds, clients, actor, new Date());
-        return { ...(await this.detail(id)), skipped };
+        return { ...(await this.detail(id, canSeePayments)), skipped };
     }
 
-    async removeRecipient(id: string, recipientId: string, actor: CampaignActor): Promise<RecipientView> {
-        return this.transition(id, recipientId, removeTransition(actor, new Date()), (current) => {
+    async removeRecipient(
+        id: string,
+        recipientId: string,
+        actor: CampaignActor,
+        canSeePayments = true,
+    ): Promise<RecipientView> {
+        return this.transition(id, recipientId, canSeePayments, removeTransition(actor, new Date()), (current) => {
             if (current.status === RecipientStatus.SENT) {
                 throw new ConflictException("A sent recipient cannot be removed; undo the send first");
             }
@@ -306,13 +365,23 @@ export class NotificationCampaignsService {
         });
     }
 
-    async restoreRecipient(id: string, recipientId: string, actor: CampaignActor): Promise<RecipientView> {
-        return this.transition(id, recipientId, restoreTransition(actor, new Date()), (current) => current);
+    async restoreRecipient(
+        id: string,
+        recipientId: string,
+        actor: CampaignActor,
+        canSeePayments = true,
+    ): Promise<RecipientView> {
+        return this.transition(id, recipientId, canSeePayments, restoreTransition(actor, new Date()), (current) => current);
     }
 
     /** Idempotent: an already sent recipient comes back unchanged. */
-    async markSent(id: string, recipientId: string, actor: CampaignActor): Promise<RecipientView> {
-        return this.transition(id, recipientId, markSentTransition(actor, new Date()), (current) => {
+    async markSent(
+        id: string,
+        recipientId: string,
+        actor: CampaignActor,
+        canSeePayments = true,
+    ): Promise<RecipientView> {
+        return this.transition(id, recipientId, canSeePayments, markSentTransition(actor, new Date()), (current) => {
             if (current.status === RecipientStatus.REMOVED) {
                 throw new ConflictException("A removed recipient cannot be marked as sent; restore it first");
             }
@@ -321,10 +390,15 @@ export class NotificationCampaignsService {
     }
 
     /** Reverts a mark-sent made less than UNDO_SENT_WINDOW_MINUTES ago; a non-sent recipient comes back unchanged. */
-    async undoSent(id: string, recipientId: string, actor: CampaignActor): Promise<RecipientView> {
+    async undoSent(
+        id: string,
+        recipientId: string,
+        actor: CampaignActor,
+        canSeePayments = true,
+    ): Promise<RecipientView> {
         const now = new Date();
         const sentAfter = new Date(now.getTime() - UNDO_SENT_WINDOW_MINUTES * 60_000);
-        return this.transition(id, recipientId, undoSentTransition(actor, now, sentAfter), (current) => {
+        return this.transition(id, recipientId, canSeePayments, undoSentTransition(actor, now, sentAfter), (current) => {
             if (current.status === RecipientStatus.SENT) {
                 throw new ConflictException(UNDO_WINDOW_EXPIRED_MESSAGE);
             }
@@ -332,12 +406,12 @@ export class NotificationCampaignsService {
         });
     }
 
-    async close(id: string): Promise<CampaignView> {
-        return this.setStatus(id, CampaignStatus.CLOSED);
+    async close(id: string, canSeePayments = true): Promise<CampaignView> {
+        return this.setStatus(id, CampaignStatus.CLOSED, canSeePayments);
     }
 
-    async reopen(id: string): Promise<CampaignView> {
-        return this.setStatus(id, CampaignStatus.OPEN);
+    async reopen(id: string, canSeePayments = true): Promise<CampaignView> {
+        return this.setStatus(id, CampaignStatus.OPEN, canSeePayments);
     }
 
     /**
@@ -375,7 +449,7 @@ export class NotificationCampaignsService {
 
         const { added, skipped } = await this.insertResolved(campaign, clientIds, clients, SYSTEM_ACTOR, now);
         this.warnSkipped(periodKey, skipped);
-        return { campaign: await this.withCounts(campaign), added, skipped };
+        return { campaign: await this.withCounts(campaign, true), added, skipped };
     }
 
     /**
@@ -452,11 +526,12 @@ export class NotificationCampaignsService {
     private async transition(
         id: string,
         recipientId: string,
+        canSeePayments: boolean,
         transition: RecipientTransition,
         whenGuardFails: (current: RecipientView) => RecipientView,
     ): Promise<RecipientView> {
         this.assertValidId(recipientId);
-        await this.findOpenCampaign(id);
+        await this.findOpenCampaign(id, canSeePayments);
 
         const updated = await this.repository.applyTransition(id, recipientId, transition);
         if (updated) return toRecipientView(updated);
@@ -468,26 +543,29 @@ export class NotificationCampaignsService {
         return whenGuardFails(toRecipientView(current));
     }
 
-    private async setStatus(id: string, status: CampaignStatus): Promise<CampaignView> {
-        this.assertValidId(id);
+    private async setStatus(id: string, status: CampaignStatus, canSeePayments: boolean): Promise<CampaignView> {
+        await this.findCampaign(id, canSeePayments);
         const updated = await this.repository.updateCampaignStatus(id, status);
         if (!updated) throw new NotFoundException(`Campaign ${id} not found`);
-        return this.withCounts(updated);
+        return this.withCounts(updated, canSeePayments);
     }
 
     /** A closed campaign is read-only until it is reopened: 409 otherwise. */
-    private async findOpenCampaign(id: string): Promise<CampaignRecord> {
-        const campaign = await this.findCampaign(id);
+    private async findOpenCampaign(id: string, canSeePayments: boolean): Promise<CampaignRecord> {
+        const campaign = await this.findCampaign(id, canSeePayments);
         if (campaign.status === CampaignStatus.CLOSED) {
             throw new ConflictException(CAMPAIGN_CLOSED_MESSAGE);
         }
         return campaign;
     }
 
-    private async findCampaign(id: string): Promise<CampaignRecord> {
+    /** A payment campaign is reported as missing to whoever cannot see payments. */
+    private async findCampaign(id: string, canSeePayments: boolean): Promise<CampaignRecord> {
         this.assertValidId(id);
         const campaign = await this.repository.findCampaignById(id);
-        if (!campaign) throw new NotFoundException(`Campaign ${id} not found`);
+        if (!campaign || (!canSeePayments && isPaymentCampaign(campaign))) {
+            throw new NotFoundException(`Campaign ${id} not found`);
+        }
         return campaign;
     }
 
@@ -496,9 +574,9 @@ export class NotificationCampaignsService {
         return await this.clientModel.find({ _id: { $in: clientIds } }).exec();
     }
 
-    private async withCounts(campaign: CampaignRecord): Promise<CampaignView> {
+    private async withCounts(campaign: CampaignRecord, canSeePayments: boolean): Promise<CampaignView> {
         const counts = await this.countsFor([String(campaign._id)]);
-        return toCampaignView(campaign, counts.get(String(campaign._id)));
+        return toCampaignView(campaign, counts.get(String(campaign._id)), canSeePayments);
     }
 
     private async countsFor(campaignIds: string[]): Promise<Map<string, CampaignCounts>> {

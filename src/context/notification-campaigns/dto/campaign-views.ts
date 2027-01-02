@@ -52,7 +52,8 @@ export interface RecipientDetail extends RecipientView {
     message: string;
     waLink: string;
     flags: {
-        hasPaid: boolean;
+        /** Absent for a Trainer, who cannot see payment status. */
+        hasPaid?: boolean;
         disabled: boolean;
         lastContact: RecipientLastContact | null;
     };

@@ -9,7 +9,7 @@ import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
 @ApiTags("whatsapp")
-@Roles(Role.Admin, Role.Trainer)
+@Roles(Role.Admin)
 @UseGuards(RolesGuard)
 @Controller("whatsapp")
 export class WhatsAppController {

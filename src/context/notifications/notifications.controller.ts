@@ -142,6 +142,8 @@ export class NotificationsController {
     }
 
     @Post("bulk-upload")
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
     @ApiConsumes("multipart/form-data")
     @ApiOperation({ summary: "Upload CSV for bulk WhatsApp notifications" })
     @ApiResponse({ status: 202, description: "Bulk processing started" })
@@ -191,7 +193,7 @@ export class NotificationsController {
     })
     @ApiResponse({ status: 202, description: "Bulk processing started" })
     @ApiResponse({ status: 400, description: "No reachable recipients" })
-    @Roles(Role.Admin, Role.Trainer)
+    @Roles(Role.Admin)
     @UseGuards(RolesGuard)
     @HttpCode(HttpStatus.ACCEPTED)
     async bulkSend(@Body() bulkSendDto: BulkSendDto) {
@@ -204,13 +206,15 @@ export class NotificationsController {
     })
     @ApiResponse({ status: 201, description: "Test message queued" })
     @ApiResponse({ status: 400, description: "Invalid phone" })
-    @Roles(Role.Admin, Role.Trainer)
+    @Roles(Role.Admin)
     @UseGuards(RolesGuard)
     async testSend(@Body() testSendDto: TestSendDto) {
         return await this.notificationsService.testSend(testSendDto);
     }
 
     @Get("bulk-status/:batchId")
+    @Roles(Role.Admin)
+    @UseGuards(RolesGuard)
     @ApiOperation({ summary: "Get bulk notification batch status" })
     @ApiResponse({
         status: 200,

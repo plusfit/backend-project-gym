@@ -6,9 +6,22 @@ created. Staff sends each recipient one by one from their own WhatsApp Web
 (`wa.me`); the backend only records who sent what and when. Nothing here sends
 messages automatically.
 
-Swagger: tag `notification-campaigns` at `/api`. Every endpoint is admin-only:
-the global auth middleware verifies the token and `RolesGuard` requires the
-`Admin` role (403 otherwise), like `POST /notifications/bulk-send`.
+Swagger: tag `notification-campaigns` at `/api`. Every endpoint requires the
+`Admin` or `Trainer` role: the global auth middleware verifies the token and
+`RolesGuard` checks the role (403 otherwise).
+
+### What a Trainer cannot see
+
+A Trainer does not see payment status, so a **payment campaign** (reason
+`overdue_payment`, or created with `filters.overdue: true`) does not exist for
+them:
+
+- absent from the list, also with `?reason=overdue_payment` (200, empty)
+- every route by id answers 404 `Campaign <id> not found`
+- creating one answers 403
+
+In the other campaigns `flags.hasPaid` and `filters.overdue` are omitted, and
+`flags.lastContact` skips contacts made from a payment campaign.
 
 ## Models
 
@@ -91,6 +104,8 @@ notifications older than two weeks, the purge of a client's pending
 inactivity notifications on a successful gym entry, and the cascade when a
 client is deleted. The `/notifications` read endpoints keep working.
 
-These routes are admin-only too (403 for client tokens): `GET /notifications`,
+These routes are admin-only: `GET /notifications`,
 `POST /notifications/:id/mark-sent`, `POST /notifications/:id/undo-sent`,
-`POST /notifications/check-inactivity` and `GET /clients/:id/last-contact`.
+`POST /notifications/check-inactivity`, and the automatic mass send
+(`bulk-send`, `bulk-upload`, `bulk-status`, `test-send` and `/whatsapp`).
+`GET /clients/:id/last-contact` is open to Admin and Trainer.

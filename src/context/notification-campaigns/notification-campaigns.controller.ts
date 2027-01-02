@@ -20,16 +20,24 @@ const SKIPPED_DESCRIPTION =
     "`skipped`: [{ clientId, name, reason }] with reason not_found | no_phone | invalid_phone | duplicate_phone, " +
     "same as bulk-send. Skipped clients are not added.";
 
+/** Payment status is for the Admin only, like prices and income. */
+function canSeePayments(user: { role?: string } | undefined): boolean {
+    return user?.role === Role.Admin;
+}
+
 /**
  * Notification campaigns: a reason, a default message with {nombre} and a
  * fixed recipient list that staff sends one by one from WhatsApp Web (wa.me).
  * Nothing here sends a message; it only records who sent what and when.
- * Every endpoint is admin-only: the auth middleware verifies the token and
- * RolesGuard requires the Admin role, like POST /notifications/bulk-send.
+ * The auth middleware verifies the token and RolesGuard requires the Admin or
+ * Trainer role. A Trainer does not see payment status: campaigns with reason
+ * overdue_payment or built with the `overdue` filter answer 404 by id, are left
+ * out of the list and cannot be created (403); `flags.hasPaid` and
+ * `filters.overdue` are omitted.
  */
 @ApiTags("notification-campaigns")
-@ApiForbiddenResponse({ description: "The token does not carry the Admin role" })
-@Roles(Role.Admin)
+@ApiForbiddenResponse({ description: "The token carries neither the Admin nor the Trainer role" })
+@Roles(Role.Admin, Role.Trainer)
 @UseGuards(RolesGuard)
 @Controller("notification-campaigns")
 export class NotificationCampaignsController {
@@ -47,7 +55,7 @@ export class NotificationCampaignsController {
     @ApiResponse({ status: 201, description: "{ campaign, skipped }" })
     @ApiResponse({ status: 400, description: "Invalid body, or both/neither filters and clientIds" })
     async create(@Body() dto: CreateCampaignDto, @CurrentUser() user: any) {
-        return await this.campaignsService.create(dto, toNotificationActor(user));
+        return await this.campaignsService.create(dto, toNotificationActor(user), canSeePayments(user));
     }
 
     @Get()
@@ -67,13 +75,14 @@ export class NotificationCampaignsController {
     @ApiResponse({ status: 200, description: "{ items }" })
     @ApiResponse({ status: 400, description: "Invalid filter value" })
     async list(
+        @CurrentUser() user: any,
         @Query("status") status?: string,
         @Query("reason") reason?: string,
         @Query("source") source?: string,
         @Query("from") from?: string,
         @Query("to") to?: string,
     ) {
-        return await this.campaignsService.list({ status, reason, source, from, to });
+        return await this.campaignsService.list({ status, reason, source, from, to }, canSeePayments(user));
     }
 
     @Get(":id")
@@ -87,8 +96,8 @@ export class NotificationCampaignsController {
     })
     @ApiResponse({ status: 200, description: "{ campaign, recipients }" })
     @ApiResponse({ status: 404, description: "Campaign not found" })
-    async detail(@Param("id") id: string) {
-        return await this.campaignsService.detail(id);
+    async detail(@Param("id") id: string, @CurrentUser() user: any) {
+        return await this.campaignsService.detail(id, canSeePayments(user));
     }
 
     @Post(":id/recipients")
@@ -103,7 +112,12 @@ export class NotificationCampaignsController {
     @ApiResponse({ status: 200, description: "{ campaign, recipients, skipped }" })
     @ApiResponse({ status: 404, description: "Campaign not found" })
     async addRecipients(@Param("id") id: string, @Body() dto: AddRecipientsDto, @CurrentUser() user: any) {
-        return await this.campaignsService.addRecipients(id, dto.clientIds, toNotificationActor(user));
+        return await this.campaignsService.addRecipients(
+            id,
+            dto.clientIds,
+            toNotificationActor(user),
+            canSeePayments(user),
+        );
     }
 
     @Post(":id/recipients/:rid/remove")
@@ -116,7 +130,7 @@ export class NotificationCampaignsController {
     @ApiResponse({ status: 404, description: "Recipient not found" })
     @ApiResponse({ status: 409, description: "The recipient is sent; undo the send first" })
     async removeRecipient(@Param("id") id: string, @Param("rid") rid: string, @CurrentUser() user: any) {
-        return await this.campaignsService.removeRecipient(id, rid, toNotificationActor(user));
+        return await this.campaignsService.removeRecipient(id, rid, toNotificationActor(user), canSeePayments(user));
     }
 
     @Post(":id/recipients/:rid/restore")
@@ -128,7 +142,7 @@ export class NotificationCampaignsController {
     @ApiResponse({ status: 200, description: "The recipient" })
     @ApiResponse({ status: 404, description: "Recipient not found" })
     async restoreRecipient(@Param("id") id: string, @Param("rid") rid: string, @CurrentUser() user: any) {
-        return await this.campaignsService.restoreRecipient(id, rid, toNotificationActor(user));
+        return await this.campaignsService.restoreRecipient(id, rid, toNotificationActor(user), canSeePayments(user));
     }
 
     @Post(":id/recipients/:rid/mark-sent")
@@ -143,7 +157,7 @@ export class NotificationCampaignsController {
     @ApiResponse({ status: 404, description: "Recipient not found" })
     @ApiResponse({ status: 409, description: "The recipient is removed; restore it first" })
     async markSent(@Param("id") id: string, @Param("rid") rid: string, @CurrentUser() user: any) {
-        return await this.campaignsService.markSent(id, rid, toNotificationActor(user));
+        return await this.campaignsService.markSent(id, rid, toNotificationActor(user), canSeePayments(user));
     }
 
     @Post(":id/recipients/:rid/undo-sent")
@@ -158,7 +172,7 @@ export class NotificationCampaignsController {
     @ApiResponse({ status: 404, description: "Recipient not found" })
     @ApiResponse({ status: 409, description: UNDO_WINDOW_EXPIRED_MESSAGE })
     async undoSent(@Param("id") id: string, @Param("rid") rid: string, @CurrentUser() user: any) {
-        return await this.campaignsService.undoSent(id, rid, toNotificationActor(user));
+        return await this.campaignsService.undoSent(id, rid, toNotificationActor(user), canSeePayments(user));
     }
 
     @Post(":id/close")
@@ -166,8 +180,8 @@ export class NotificationCampaignsController {
     @ApiOperation({ summary: "Close a campaign" })
     @ApiResponse({ status: 200, description: "The campaign" })
     @ApiResponse({ status: 404, description: "Campaign not found" })
-    async close(@Param("id") id: string) {
-        return await this.campaignsService.close(id);
+    async close(@Param("id") id: string, @CurrentUser() user: any) {
+        return await this.campaignsService.close(id, canSeePayments(user));
     }
 
     @Post(":id/reopen")
@@ -175,7 +189,7 @@ export class NotificationCampaignsController {
     @ApiOperation({ summary: "Reopen a closed campaign" })
     @ApiResponse({ status: 200, description: "The campaign" })
     @ApiResponse({ status: 404, description: "Campaign not found" })
-    async reopen(@Param("id") id: string) {
-        return await this.campaignsService.reopen(id);
+    async reopen(@Param("id") id: string, @CurrentUser() user: any) {
+        return await this.campaignsService.reopen(id, canSeePayments(user));
     }
 }

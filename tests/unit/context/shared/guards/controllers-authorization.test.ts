@@ -67,6 +67,7 @@ import { ConfigController } from "../../../../../src/context/config/config.contr
 import { ExercisesController } from "../../../../../src/context/exercises/exercises.controller";
 import { FeedbackController } from "../../../../../src/context/feedback/feedback.controller";
 import { GymAccessController } from "../../../../../src/context/gym-access/gym-access.controller";
+import { NotificationCampaignsController } from "../../../../../src/context/notification-campaigns/notification-campaigns.controller";
 import { NotificationsController } from "../../../../../src/context/notifications/notifications.controller";
 import { WhatsAppController } from "../../../../../src/context/notifications/whatsapp.controller";
 import {
@@ -128,12 +129,19 @@ function runGuardForRoute(
 describe("Controller role metadata matrix", () => {
 	// Strictly Admin-only: Payments, Config, Organizations, Invitation-code config, Schedule config, Client password
 	const adminOnlyRoutes: Array<[ControllerClass, string]> = [
-		// Notification tracking and last contact
+		// Legacy notification queue
 		[NotificationsController, "findAll"],
 		[NotificationsController, "markSent"],
 		[NotificationsController, "undoSent"],
 		[NotificationsController, "checkInactivity"],
-		[ClientsController, "getLastContact"],
+		// Automatic WhatsApp mass send
+		[NotificationsController, "bulkUpload"],
+		[NotificationsController, "bulkSend"],
+		[NotificationsController, "testSend"],
+		[NotificationsController, "getBulkStatus"],
+		[WhatsAppController, "getStatus"],
+		[WhatsAppController, "logout"],
+		[WhatsAppController, "qrStream"],
 		// Auth (configuration / invitation-code management)
 		[AuthController, "generateInvitationCode"],
 		[AuthController, "getCurrentInvitationCode"],
@@ -200,17 +208,21 @@ describe("Controller role metadata matrix", () => {
 		[GymAccessController, "getClientHistory"],
 		// Notifications
 		[NotificationsController, "create"],
-		[NotificationsController, "bulkUpload"],
-		[NotificationsController, "bulkSend"],
-		[NotificationsController, "testSend"],
-		[NotificationsController, "getBulkStatus"],
+		[ClientsController, "getLastContact"],
+		// Notification campaigns
+		[NotificationCampaignsController, "create"],
+		[NotificationCampaignsController, "list"],
+		[NotificationCampaignsController, "detail"],
+		[NotificationCampaignsController, "addRecipients"],
+		[NotificationCampaignsController, "removeRecipient"],
+		[NotificationCampaignsController, "restoreRecipient"],
+		[NotificationCampaignsController, "markSent"],
+		[NotificationCampaignsController, "undoSent"],
+		[NotificationCampaignsController, "close"],
+		[NotificationCampaignsController, "reopen"],
 		[NotificationsController, "update"],
 		[NotificationsController, "remove"],
 		[NotificationsController, "deleteOldNotifications"],
-		// WhatsApp (Notifications bulk-send workflow)
-		[WhatsAppController, "getStatus"],
-		[WhatsAppController, "logout"],
-		[WhatsAppController, "qrStream"],
 		// Onboarding
 		[OnboardingController, "findAll"],
 		[OnboardingController, "remove"],
