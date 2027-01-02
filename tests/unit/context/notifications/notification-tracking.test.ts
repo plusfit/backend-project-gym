@@ -159,6 +159,7 @@ function setup(...rows: StoredNotification[]) {
     repository as never,
     { get: () => undefined } as never,
     {} as never,
+    { findLatestContacts: async () => [] } as never,
   );
   return { repository, service };
 }
@@ -432,7 +433,7 @@ describe("Notification manual tracking", () => {
       );
       const controller = new ClientsController({} as never, service);
 
-      await expect(controller.getLastContact(CLIENT_A)).resolves.toEqual({
+      await expect(controller.getLastContact(CLIENT_A, { role: "Admin" })).resolves.toEqual({
         sentAt: daysAgo(3),
         reason: NotificationReason.BIRTHDAY,
         sentByName: "Ana Staff",
@@ -443,14 +444,14 @@ describe("Notification manual tracking", () => {
       const { service } = setup(notification(), notification({ status: NotificationStatus.COMPLETED }));
       const controller = new ClientsController({} as never, service);
 
-      await expect(controller.getLastContact(CLIENT_A)).resolves.toBeNull();
+      await expect(controller.getLastContact(CLIENT_A, { role: "Admin" })).resolves.toBeNull();
     });
 
     it("answers 400 for a malformed client id", async () => {
       const { service } = setup();
       const controller = new ClientsController({} as never, service);
 
-      await expect(controller.getLastContact("nope")).rejects.toBeInstanceOf(BadRequestException);
+      await expect(controller.getLastContact("nope", { role: "Admin" })).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 });

@@ -24,6 +24,7 @@ import {
   assertSelfOrStaff,
   assertTrainerCanManageClient,
   type AuthenticatedUser,
+  canSeePayments,
   getAuthenticatedUserId,
   isSameUserId,
   isStaffRole,
@@ -125,12 +126,13 @@ export class ClientsController {
   @ApiOperation({
     summary: "Last time staff contacted this client",
     description:
-      "Most recent sent notification of the client as { sentAt, reason, sentByName }, or null when none was sent.",
+      "Most recent campaign send or old notification of the client as { sentAt, reason, sentByName }, or null when " +
+      "there was none. Undone sends do not count, and a Trainer does not get the sends of payment campaigns.",
   })
   @ApiResponse({ status: 200, description: "{ sentAt, reason, sentByName } | null" })
   @ApiResponse({ status: 400, description: "Invalid client id" })
-  getLastContact(@Param("id") id: string) {
-    return this.notificationsService.getClientLastContact(id);
+  getLastContact(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.notificationsService.getClientLastContact(id, canSeePayments(user));
   }
 
   @Get(":id/password")

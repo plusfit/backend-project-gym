@@ -13,6 +13,11 @@ import axios from "axios";
 import FormData from "form-data";
 import { isValidObjectId, Model } from "mongoose";
 
+import {
+    CampaignContact,
+    NotificationCampaignsService,
+} from "@/src/context/notification-campaigns/notification-campaigns.service";
+import { CampaignReason } from "@/src/context/notification-campaigns/schemas/campaign.schema";
 import { parseCsvRecords } from "@/src/context/shared/utils/csv.utils";
 import {
     interpolateName,
@@ -27,6 +32,7 @@ import { BulkUploadResponseDto } from "./dto/bulk-upload.dto";
 import { CreateNotificationDto } from "./dto/create-notification.dto";
 import {
     ClientLastContact,
+    CONTACT_REASON_LABELS,
     NotificationListItem,
     NotificationListResponse,
 } from "./dto/notification-list.dto";
@@ -76,6 +82,25 @@ function toLastContact(contact: SentContact): ClientLastContact {
     };
 }
 
+function toCampaignLastContact({ sentAt, sentByName, campaign }: CampaignContact): ClientLastContact {
+    return {
+        sentAt,
+        reason: CONTACT_REASON_LABELS[campaign?.reason ?? CampaignReason.OTHER],
+        sentByName,
+    };
+}
+
+/** The most recent contact among an old notification and a campaign send. */
+function latestContact(
+    notification: SentContact | undefined,
+    campaign: CampaignContact | undefined,
+): ClientLastContact | null {
+    if (campaign && (!notification || campaign.sentAt > notification.sentAt)) {
+        return toCampaignLastContact(campaign);
+    }
+    return notification ? toLastContact(notification) : null;
+}
+
 @Injectable()
 export class NotificationsService {
     constructor(
@@ -84,6 +109,7 @@ export class NotificationsService {
         private readonly configService: ConfigService,
         @InjectModel("Client")
         private readonly clientModel: Model<any>,
+        private readonly campaignsService: NotificationCampaignsService,
     ) {}
 
     /**
@@ -444,18 +470,26 @@ export class NotificationsService {
         throw new ConflictException(UNDO_WINDOW_EXPIRED_MESSAGE);
     }
 
-    /** Most recent sent notification of a client, or null when none was ever sent. */
-    async getClientLastContact(clientId: string): Promise<ClientLastContact | null> {
+    /**
+     * Most recent contact of a client, by a campaign or an old notification;
+     * null when there was none. Without `canSeePayments` the sends of payment
+     * campaigns are skipped.
+     */
+    async getClientLastContact(clientId: string, canSeePayments: boolean): Promise<ClientLastContact | null> {
         this.assertValidId(clientId);
 
-        const [latest] = await this.notificationRepository.findLatestSentContacts([clientId], 1);
-        return latest ? toLastContact(latest) : null;
+        const [[notification], [campaign]] = await Promise.all([
+            this.notificationRepository.findLatestSentContacts([clientId], 1),
+            this.campaignsService.findLatestContacts([clientId], canSeePayments),
+        ]);
+        return latestContact(notification, campaign);
     }
 
     /**
-     * Adds to each notification the most recent OTHER sent notification of
-     * its client. Two per client are enough: when the newest is the item
-     * itself, the second one is the answer.
+     * Adds to each notification the most recent OTHER contact of its client,
+     * by a campaign or an old notification. Two notifications per client are
+     * enough: when the newest is the item itself, the second one is the answer.
+     * The list is Admin only, so payment campaigns count.
      */
     private async withClientLastContact(
         notifications: Notification[],
@@ -463,10 +497,13 @@ export class NotificationsService {
         const clientIds = [
             ...new Set(notifications.map((notification) => clientIdOf(notification)).filter(Boolean)),
         ] as string[];
-        const contacts: SentContact[] =
+        const [contacts, campaignContacts]: [SentContact[], CampaignContact[]] =
             clientIds.length > 0
-                ? await this.notificationRepository.findLatestSentContacts(clientIds, 2)
-                : [];
+                ? await Promise.all([
+                      this.notificationRepository.findLatestSentContacts(clientIds, 2),
+                      this.campaignsService.findLatestContacts(clientIds, true),
+                  ])
+                : [[], []];
 
         const byClient = new Map<string, SentContact[]>();
         for (const contact of contacts) {
@@ -481,11 +518,13 @@ export class NotificationsService {
                     ? (notification as any).toObject()
                     : { ...notification };
             const ownId = String(plain._id);
-            const other = (byClient.get(clientIdOf(notification) ?? "") ?? []).find(
+            const clientId = clientIdOf(notification);
+            const other = (byClient.get(clientId ?? "") ?? []).find(
                 (contact) => contact.notificationId !== ownId,
             );
+            const campaign = campaignContacts.find((contact) => contact.clientId === clientId);
 
-            return { ...plain, clientLastContact: other ? toLastContact(other) : null };
+            return { ...plain, clientLastContact: latestContact(other, campaign) };
         });
     }
 

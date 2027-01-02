@@ -59,6 +59,7 @@ describe("NotificationsService.bulkSend", () => {
       {} as never,
       configService as never,
       clientModel as never,
+      {} as never,
     );
 
     return { service, clientModel, configService };

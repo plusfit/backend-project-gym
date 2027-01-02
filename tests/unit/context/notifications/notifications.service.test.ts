@@ -33,6 +33,7 @@ describe("NotificationsService.bulkUpload", () => {
       {} as never,
       { get: () => undefined } as never,
       {} as never,
+      {} as never,
     );
   }
 

@@ -16,6 +16,11 @@ export function isStaffRole(role: string | undefined): boolean {
 	return role === Role.Admin || role === Role.Trainer;
 }
 
+/** Payment status is for the Admin only, like prices and income. */
+export function canSeePayments(user: { role?: string } | undefined): boolean {
+	return user?.role === Role.Admin;
+}
+
 export function getAuthenticatedUserId(
 	user: AuthenticatedUser | undefined,
 ): string | undefined {

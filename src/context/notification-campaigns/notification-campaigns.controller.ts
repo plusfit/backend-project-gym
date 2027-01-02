@@ -4,6 +4,7 @@ import { ApiBody, ApiForbiddenResponse, ApiOperation, ApiQuery, ApiResponse, Api
 import { toNotificationActor } from "@/src/context/notifications/dto/notification-list.dto";
 import { Role } from "@/src/context/shared/constants/roles.constant";
 import { CurrentUser } from "@/src/context/shared/guards/roles/current-user.decorator";
+import { canSeePayments } from "@/src/context/shared/guards/roles/ownership.utils";
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
@@ -19,11 +20,6 @@ import { CampaignReason, CampaignSource, CampaignStatus } from "./schemas/campai
 const SKIPPED_DESCRIPTION =
     "`skipped`: [{ clientId, name, reason }] with reason not_found | no_phone | invalid_phone | duplicate_phone, " +
     "same as bulk-send. Skipped clients are not added.";
-
-/** Payment status is for the Admin only, like prices and income. */
-function canSeePayments(user: { role?: string } | undefined): boolean {
-    return user?.role === Role.Admin;
-}
 
 /**
  * Notification campaigns: a reason, a default message with {nombre} and a

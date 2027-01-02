@@ -1,5 +1,6 @@
 import { BadRequestException, UnauthorizedException } from "@nestjs/common";
 
+import { CampaignReason } from "../../notification-campaigns/schemas/campaign.schema";
 import { NotificationListFilters, NotificationSummary } from "../repositories/notifications.repository";
 import {
     Notification,
@@ -8,10 +9,22 @@ import {
     NotificationStatus,
 } from "../schemas/notification.schema";
 
+/** Campaign reasons in the wording last contact has always used. */
+export const CONTACT_REASON_LABELS: Record<CampaignReason, string> = {
+    [CampaignReason.FIRST_TIME]: NotificationReason.FIRST_TIME,
+    [CampaignReason.INACTIVITY]: NotificationReason.INACTIVITY,
+    [CampaignReason.BIRTHDAY]: NotificationReason.BIRTHDAY,
+    [CampaignReason.WEEKLY_GOAL]: NotificationReason.WEEKLY_GOAL_COMPLETED,
+    [CampaignReason.OVERDUE_PAYMENT]: "Pago atrasado",
+    [CampaignReason.SPECIAL_EVENT]: "Evento especial",
+    [CampaignReason.OTHER]: "Otro",
+};
+
 /** Last time a client was contacted, as shown next to a notification or on the client profile. */
 export interface ClientLastContact {
     sentAt: Date;
-    reason: NotificationReason;
+    /** A NotificationReason or one of CONTACT_REASON_LABELS. */
+    reason: string;
     sentByName: string | null;
 }
 

@@ -67,7 +67,7 @@ export class NotificationsController {
         summary: "Get all notifications",
         description:
             "Paginated work queue. Each item carries `clientLastContact` ({ sentAt, reason, sentByName } | null): " +
-            "the most recent OTHER sent notification of that client. The admin warns when it is within " +
+            "the most recent OTHER contact of that client, by a notification or a campaign. The admin warns when it is within " +
             `RECENT_CONTACT_DAYS (${RECENT_CONTACT_DAYS}) days. The response also carries ` +
             "`summary: { total, sent, pending }` for the applied filters.",
     })

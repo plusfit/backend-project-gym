@@ -51,6 +51,7 @@ import {
     CampaignRecord,
     NewRecipient,
     RecipientRecord,
+    SentRecipient,
 } from "./repositories/campaigns.repository";
 import {
     CampaignActor,
@@ -69,6 +70,12 @@ export const PAYMENT_CAMPAIGN_FORBIDDEN_MESSAGE = "Solo un administrador puede c
  * find the last contact. Two are enough when nothing is skipped.
  */
 const LAST_CONTACT_LOOKBACK = 1000;
+
+/** One send of a campaign the reader may know about. */
+export interface CampaignContact extends SentRecipient {
+    /** Null when the campaign no longer exists. */
+    campaign: CampaignRecord | null;
+}
 
 export type AutomaticReason = keyof typeof AUTOMATIC_CAMPAIGN_DEFAULTS;
 
@@ -284,31 +291,19 @@ export class NotificationCampaignsService {
         const recipients = await this.repository.findRecipients(id);
         const clientIds = [...new Set(recipients.map((recipient) => String(recipient.clientId)))];
 
-        const [clients, latestSent, counts] = await Promise.all([
+        const [clients, contacts, counts] = await Promise.all([
             this.findClients(clientIds),
-            // Two per client are enough: when the newest is the recipient itself, the second is the answer.
-            this.repository.findLatestSent(clientIds, canSeePayments ? 2 : LAST_CONTACT_LOOKBACK),
+            this.findLatestContacts(clientIds, canSeePayments),
             this.countsFor([id]),
         ]);
         const clientsById = new Map(clients.map((client: any) => [String(client._id), client]));
-        const sentCampaigns = await this.repository.findCampaignsByIds([
-            ...new Set(latestSent.map((sent) => sent.campaignId)),
-        ]);
-        const titleById = new Map(
-            sentCampaigns
-                .filter((other) => canSeePayments || !isPaymentCampaign(other))
-                .map((other) => [String(other._id), other.title]),
-        );
 
         const details: RecipientDetail[] = recipients.map((record) => {
             const recipient = toRecipientView(record);
             const client = clientsById.get(recipient.clientId);
             const message = interpolateName(campaign.messageTemplate, recipient.name);
-            const other = latestSent.find(
-                (sent) =>
-                    sent.clientId === recipient.clientId &&
-                    sent.recipientId !== recipient.id &&
-                    (canSeePayments || titleById.has(sent.campaignId)),
+            const other = contacts.find(
+                (sent) => sent.clientId === recipient.clientId && sent.recipientId !== recipient.id,
             );
 
             return {
@@ -326,7 +321,7 @@ export class NotificationCampaignsService {
                     lastContact: other
                         ? {
                               sentAt: other.sentAt,
-                              campaignTitle: titleById.get(other.campaignId) ?? null,
+                              campaignTitle: other.campaign?.title ?? null,
                               sentByName: other.sentByName,
                           }
                         : null,
@@ -335,6 +330,20 @@ export class NotificationCampaignsService {
         });
 
         return { campaign: toCampaignView(campaign, counts.get(id), canSeePayments), recipients: details };
+    }
+
+    /**
+     * Most recent sends of each client, newest first per client; undone sends
+     * do not count. At least the latest two when the client has them: when the
+     * newest is the recipient being shown, the second is the answer.
+     */
+    async findLatestContacts(clientIds: string[], canSeePayments: boolean): Promise<CampaignContact[]> {
+        const sent = await this.repository.findLatestSent(clientIds, canSeePayments ? 2 : LAST_CONTACT_LOOKBACK);
+        const campaigns = await this.repository.findCampaignsByIds([...new Set(sent.map((item) => item.campaignId))]);
+        const byId = new Map(campaigns.map((campaign) => [String(campaign._id), campaign]));
+        return sent
+            .map((item) => ({ ...item, campaign: byId.get(item.campaignId) ?? null }))
+            .filter(({ campaign }) => canSeePayments || (campaign !== null && !isPaymentCampaign(campaign)));
     }
 
     /** Adds clients to the campaign. Idempotent: clients already in it are left as they are. */

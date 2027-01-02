@@ -108,4 +108,8 @@ These routes are admin-only: `GET /notifications`,
 `POST /notifications/:id/mark-sent`, `POST /notifications/:id/undo-sent`,
 `POST /notifications/check-inactivity`, and the automatic mass send
 (`bulk-send`, `bulk-upload`, `bulk-status`, `test-send` and `/whatsapp`).
-`GET /clients/:id/last-contact` is open to Admin and Trainer.
+`GET /clients/:id/last-contact` is open to Admin and Trainer. It returns the most
+recent of the client's campaign sends and old notifications, as does
+`clientLastContact` in `GET /notifications`. Undone sends do not count, and a
+Trainer does not get the sends of payment campaigns. `reason` is always a label
+(`Cumpleaños`, `Evento especial`...), never a campaign reason code.

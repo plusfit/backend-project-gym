@@ -35,7 +35,7 @@ describe("NotificationsService.testSend", () => {
             }),
         };
 
-        return new NotificationsService({} as never, configService as never, {} as never);
+        return new NotificationsService({} as never, configService as never, {} as never, {} as never);
     }
 
     beforeEach(() => {
