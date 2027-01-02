@@ -73,8 +73,16 @@ export class RewardsService {
       throw new NotFoundException('Premio no encontrado');
     }
 
-    // If updating the name, verify that another reward with the same name doesn't exist
+    // If updating the name, verify that the reward has no exchanges and that another reward with the same name doesn't exist
     if (updateRewardDto.name && updateRewardDto.name !== existingReward.name) {
+      // Exchanges keep the name they were redeemed with, so a renamed reward would no longer match them
+      const exchangesCount = await this.exchangeRepository.countByRewardId(id);
+      if (exchangesCount > 0) {
+        throw new BadRequestException(
+          'No se puede cambiar el nombre del premio porque tiene canjes asociados. Deshabilítalo y crea un premio nuevo.'
+        );
+      }
+
       const duplicateReward = await this.rewardRepository.findByName(updateRewardDto.name);
       if (duplicateReward) {
         throw new BadRequestException('Ya existe un premio con ese nombre');
