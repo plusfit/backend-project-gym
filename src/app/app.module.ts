@@ -16,6 +16,7 @@ import { ClientsModule } from "@/src/context/clients/clients.module";
 import { ExercisesModule } from "@/src/context/exercises/exercises.module";
 import { FeedbackModule } from "@/src/context/feedback/feedback.module";
 import { GymAccessModule } from "@/src/context/gym-access/gym-access.module";
+import { NotificationCampaignsModule } from "@/src/context/notification-campaigns/notification-campaigns.module";
 import { NotificationsModule } from "@/src/context/notifications/notifications.module";
 import { OnboardingModule } from "@/src/context/onboarding/onboarding.module";
 import { OrganizationsModule } from "@/src/context/organizations/organizations.module";
@@ -81,6 +82,7 @@ import { AppConfigModule } from "../context/config/config.module";
     PaymentsModule,
     DashboardModule,
     NotificationsModule,
+    NotificationCampaignsModule,
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
       // eslint-disable-next-line @typescript-eslint/require-await

@@ -13,6 +13,8 @@ jobs:
         uses: ./.github/actions/setup-node
       - name: Build typescript 📦
         run: npm run build && find dist/main.js
+      - name: Check ESM imports of the build 🔗
+        run: npm run check:esm-imports
       - name: Lint code 💅
         run: npm run lint
       - name: Run tests ✅

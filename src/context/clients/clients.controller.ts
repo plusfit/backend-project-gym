@@ -31,6 +31,7 @@ import {
 import { Roles } from "@/src/context/shared/guards/roles/roles.decorator";
 import { RolesGuard } from "@/src/context/shared/guards/roles/roles.guard";
 
+import { NotificationsService } from "../notifications/notifications.service";
 import { ClientsIdsDto } from "./dto/clients-ids.dto";
 import { CreateClientDto } from "./dto/create-client.dto";
 import { ExportClientsDto } from "./dto/export-clients.dto";
@@ -41,7 +42,10 @@ import type { ClientFilters } from "./interfaces/clients.interface";
 @ApiTags("clients")
 @Controller("clients")
 export class ClientsController {
-  constructor(private readonly clientsService: ClientsService) { }
+  constructor(
+    private readonly clientsService: ClientsService,
+    private readonly notificationsService: NotificationsService,
+  ) { }
 
   @Get("export/csv")
   @ApiOperation({ summary: "Export clients to CSV" })
@@ -112,6 +116,21 @@ export class ClientsController {
   findOne(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) {
     assertSelfOrStaff(user, id);
     return this.clientsService.findOne(id);
+  }
+
+  @Get(":id/last-contact")
+  @ApiResponse({ status: 403, description: "Admin role required" })
+  @Roles(Role.Admin)
+  @UseGuards(RolesGuard)
+  @ApiOperation({
+    summary: "Last time staff contacted this client",
+    description:
+      "Most recent sent notification of the client as { sentAt, reason, sentByName }, or null when none was sent.",
+  })
+  @ApiResponse({ status: 200, description: "{ sentAt, reason, sentByName } | null" })
+  @ApiResponse({ status: 400, description: "Invalid client id" })
+  getLastContact(@Param("id") id: string) {
+    return this.notificationsService.getClientLastContact(id);
   }
 
   @Get(":id/password")

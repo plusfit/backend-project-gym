@@ -4,8 +4,9 @@ import { Model, Types } from "mongoose";
 
 import { ClientsService } from "@/src/context/clients/clients.service";
 import { ClientDocument } from "@/src/context/clients/schemas/client.schema";
+import { NotificationCampaignsService } from "@/src/context/notification-campaigns/notification-campaigns.service";
+import { CampaignReason } from "@/src/context/notification-campaigns/schemas/campaign.schema";
 import { NOTIFICATION_REPOSITORY, type NotificationsRepository } from "@/src/context/notifications/repositories/notifications.repository";
-import { NotificationReason, NotificationStatus } from "@/src/context/notifications/schemas/notification.schema";
 import { PlansService } from "@/src/context/plans/plans.service";
 import { RewardsService } from "@/src/context/rewards/rewards.service";
 import { SchedulesService } from "@/src/context/schedules/schedules.service";
@@ -56,6 +57,7 @@ export class GymAccessService {
 		private readonly schedulesService: SchedulesService,
 		private readonly rewardsService: RewardsService,
 		private readonly plansService: PlansService,
+		private readonly campaignsService: NotificationCampaignsService,
 		@Inject(NOTIFICATION_REPOSITORY)
 		private readonly notificationsRepository: NotificationsRepository,
 		@InjectModel("Client")
@@ -340,16 +342,10 @@ export class GymAccessService {
 
 		if (daysPlan > 0 && updatedClient.weeklyAttendance === daysPlan) {
 			try {
-				await this.notificationsRepository.create({
-					clientId: (client._id as Types.ObjectId),
-					name: client.userInfo?.name || "Cliente",
-					reason: NotificationReason.WEEKLY_GOAL_COMPLETED,
-					phone: client.userInfo?.phone || "",
-					status: NotificationStatus.PENDING,
-				} as any);
-				this.logger.log(`Weekly goal notification created for client ${(client._id as Types.ObjectId).toString()}`);
+				await this.campaignsService.appendToAutomaticCampaign(CampaignReason.WEEKLY_GOAL, [client]);
+				this.logger.log(`Client ${(client._id as Types.ObjectId).toString()} added to the weekly goal campaign`);
 			} catch (error) {
-				this.logger.error('Error creating weekly goal notification', { error, clientId: (client._id as Types.ObjectId).toString() });
+				this.logger.error('Error adding client to the weekly goal campaign', { error, clientId: (client._id as Types.ObjectId).toString() });
 			}
 		}
 
@@ -360,6 +356,13 @@ export class GymAccessService {
 			this.logger.log(`Deleted pending notifications for client ${clientId} after successful access`);
 		} catch (error) {
 			this.logger.error('Error deleting pending notifications', { error, clientId });
+		}
+
+		// The client is back: nobody should write them the inactivity message anymore
+		try {
+			await this.campaignsService.removeReturnedClient(clientId);
+		} catch (error) {
+			this.logger.error('Error removing client from the open inactivity campaigns', { error, clientId });
 		}
 
 		return {
